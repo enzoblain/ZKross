@@ -407,6 +407,7 @@ cd contracts/ethereum && forge test                   # Ethereum pool and bridge
 cd spp && cargo test -p pool-gvk                      # Stellar pool and bridge
 cd spp && cargo test -p circuits --release prove_bridge  # bridge circuits with real proofs
 cd services/bridge && npm test                        # relayer (needs the .env keys)
+npm run test:indexer                                  # indexer: Stellar ingestion on recorded ledgers and pages
 ```
 
 **End to end on the live testnets** (the bridge service must be running):
@@ -430,6 +431,7 @@ contracts/ethereum/   Foundry project: ShieldedPool, verifiers, Poseidon2, Merkl
 spp/                  SPP at a pinned commit, with the Stellar bridge and the bridge circuits
 prover/               zkross-prover (Rust) and its WebAssembly build
 services/bridge/      Relayer, root poster, refund attester
+services/indexer/     Persistent indexer: both pools' event history in SQLite (Stellar ingestion so far; see docs/indexer.md)
 scripts/              Build, deployment, end-to-end and dev scripts
 PLAN.md               Build plan and design decisions
 SPEC.md               Formats, encodings and test vectors
