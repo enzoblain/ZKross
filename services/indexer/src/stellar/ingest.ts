@@ -17,6 +17,7 @@ export type IngesterStatus = {
   head: number
   stalled: boolean
   lastError: string | null
+  lastRunAt: number | null
 }
 
 export type IngesterOptions = {
@@ -35,7 +36,7 @@ export type IngesterOptions = {
 const CHAIN = 'stellar'
 
 export class StellarIngester {
-  readonly status: IngesterStatus = { source: null, next: 0, head: 0, stalled: false, lastError: null }
+  readonly status: IngesterStatus = { source: null, next: 0, head: 0, stalled: false, lastError: null, lastRunAt: null }
   private lakeChecked = false
   private readonly unknownLogged = new Set<string>()
 
@@ -118,8 +119,8 @@ export class StellarIngester {
     return rows
   }
 
-  /** Runs until `signal` aborts: catch up, then poll; retry failures with backoff (1 s doubling to 60 s). */
-  run(signal: AbortSignal, pollMs: number) {
-    return runLoop({ step: () => this.step(), status: this.status, label: 'stellar', unit: 'ledger', signal, pollMs, log: this.o.log, sleep: this.o.sleep })
+  /** Runs until `signal` aborts: catch up, run `afterCatchUp` (the root check), then poll; retry failures with backoff (1 s doubling to 60 s). */
+  run(signal: AbortSignal, pollMs: number, afterCatchUp?: () => Promise<void>) {
+    return runLoop({ step: () => this.step(), status: this.status, label: 'stellar', unit: 'ledger', signal, pollMs, afterCatchUp, log: this.o.log, sleep: this.o.sleep })
   }
 }

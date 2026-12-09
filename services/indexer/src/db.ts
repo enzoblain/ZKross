@@ -135,6 +135,11 @@ export class Store {
     })
   }
 
+  /** Records the result of a root check (`docs/indexer.md`, Ingestion rule 5). */
+  setVerified(chain: Chain, verified: boolean, at: number) {
+    this.db.prepare('UPDATE cursors SET verified = ?, verified_at = ? WHERE chain = ?').run(verified ? 1 : 0, at, chain)
+  }
+
   /** Block hashes kept for reorg detection, highest first. */
   anchors(chain: Chain): Anchor[] {
     return this.db.prepare('SELECT number, hash FROM block_hashes WHERE chain = ? ORDER BY number DESC').all(chain) as Anchor[]

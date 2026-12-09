@@ -4,7 +4,13 @@
 // source outage never skips anything.
 const MAX_BACKOFF_MS = 60_000
 
-export type LoopStatus = { next: number; stalled: boolean; lastError: string | null }
+export type LoopStatus = {
+  next: number
+  stalled: boolean
+  lastError: string | null
+  /** When a step last finished without error (ms since 1970), or null (`/health`). */
+  lastRunAt: number | null
+}
 
 export type LoopOptions = {
   /** Reads and stores one batch; true when the cursor moved (more may be waiting). */
@@ -15,6 +21,8 @@ export type LoopOptions = {
   unit: 'ledger' | 'block'
   signal: AbortSignal
   pollMs: number
+  /** Runs after each catch-up (a step that found nothing new), before the poll pause; it must not throw. */
+  afterCatchUp?: () => Promise<void>
   log?: (message: string) => void
   sleep?: (ms: number) => Promise<void>
 }
@@ -42,7 +50,11 @@ export async function runLoop(o: LoopOptions) {
       failures = 0
       o.status.stalled = false
       o.status.lastError = null
-      if (!moved) await sleep(o.pollMs)
+      o.status.lastRunAt = Date.now()
+      if (!moved) {
+        await o.afterCatchUp?.()
+        await sleep(o.pollMs)
+      }
     } catch (error) {
       failures++
       o.status.stalled = true
