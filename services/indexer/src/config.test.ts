@@ -23,3 +23,24 @@ test('Sepolia: Tenderly by default, SEPOLIA_RPC_URL when set, the pool from depl
   assert.ok(base.ethereum.deployBlock > 0)
   assert.equal(loadConfig({ SEPOLIA_RPC_URL: 'https://rpc.example' }).ethereum.rpcUrl, 'https://rpc.example')
 })
+
+test('API: local defaults, then the ZKROSS_INDEXER_* variables', () => {
+  const base = loadConfig({}).api
+  assert.deepEqual(base, {
+    host: '127.0.0.1',
+    port: 8790,
+    origins: ['http://127.0.0.1:5173', 'http://localhost:5173'],
+    ratePerMinute: 120,
+    trustProxy: false,
+  })
+  const set = loadConfig({
+    ZKROSS_INDEXER_HOST: '0.0.0.0',
+    ZKROSS_INDEXER_PORT: '9000',
+    ZKROSS_INDEXER_ORIGINS: 'https://a.example, https://b.example',
+    ZKROSS_INDEXER_RATE: '30',
+    ZKROSS_INDEXER_TRUST_PROXY: '1',
+  }).api
+  assert.deepEqual(set, { host: '0.0.0.0', port: 9000, origins: ['https://a.example', 'https://b.example'], ratePerMinute: 30, trustProxy: true })
+  assert.throws(() => loadConfig({ ZKROSS_INDEXER_PORT: 'x' }), /PORT/)
+  assert.throws(() => loadConfig({ ZKROSS_INDEXER_RATE: '0' }), /RATE/)
+})

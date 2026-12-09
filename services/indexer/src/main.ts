@@ -1,17 +1,24 @@
 // Entry point: `npm run indexer` (from the repository root). Runs the Stellar
-// and Sepolia ingesters against the configured database; the HTTP API joins
-// in task 1.4. Use `-- --rebuild` to recompute the derived
-// tables from the stored events.
+// and Sepolia ingesters against the configured database, checks the rebuilt
+// trees against both pools after each catch-up, and serves the read-only HTTP
+// API. Use `-- --rebuild` to recompute the derived tables from the stored
+// events.
 import { rpc } from '@stellar/stellar-sdk'
 
+import { startApi, type ChainLive } from './api.ts'
 import { loadConfig } from './config.ts'
 import { Store } from './db.ts'
 import { viemClient } from './ethereum/client.ts'
 import { EthereumIngester } from './ethereum/ingest.ts'
+import { ethereumPoolReader } from './ethereum/pool-reader.ts'
+import { Queries } from './queries.ts'
 import { DataLakeSource } from './stellar/datalake-source.ts'
 import { txDetails } from './stellar/horizon.ts'
 import { StellarIngester } from './stellar/ingest.ts'
+import { stellarPoolReader } from './stellar/pool-reader.ts'
 import { RpcSource } from './stellar/rpc-source.ts'
+import { ChainTrees } from './trees/chain-trees.ts'
+import { RootChecker } from './verify.ts'
 
 const log = (message: string) => console.log(`[indexer] ${new Date().toISOString()} ${message}`)
 
@@ -34,9 +41,10 @@ if (process.argv.includes('--rebuild')) {
 }
 
 const s = config.stellar
+const stellarServer = new rpc.Server(s.rpcUrl)
 const ingester = new StellarIngester({
   store,
-  rpc: new RpcSource(new rpc.Server(s.rpcUrl), s.pool),
+  rpc: new RpcSource(stellarServer, s.pool),
   lake: new DataLakeSource({ archiveUrl: s.archiveUrl, pool: s.pool, passphrase: s.passphrase }),
   deployLedger: s.deployLedger,
   rpcMargin: config.rpcMargin,
@@ -53,10 +61,57 @@ const sepolia = new EthereumIngester({
   log,
 })
 
+const trees = { stellar: new ChainTrees(store, 'stellar'), ethereum: new ChainTrees(store, 'ethereum') }
+const t0 = Date.now()
+trees.stellar.sync()
+trees.ethereum.sync()
+log(`trees rebuilt in ${Date.now() - t0} ms (stellar ${trees.stellar.notes.size} notes, ethereum ${trees.ethereum.notes.size} notes)`)
+
+const lastIngested = (chain: 'stellar' | 'ethereum', start: number) => () => store.cursor(chain, start).next - 1
+const checkers = {
+  stellar: new RootChecker({
+    store,
+    chain: 'stellar',
+    trees: trees.stellar,
+    reader: stellarPoolReader({ server: stellarServer, pool: s.pool, passphrase: s.passphrase }),
+    at: lastIngested('stellar', s.deployLedger),
+    log,
+  }),
+  ethereum: new RootChecker({
+    store,
+    chain: 'ethereum',
+    trees: trees.ethereum,
+    reader: ethereumPoolReader({ rpcUrl: e.rpcUrl, pool: e.pool }),
+    at: lastIngested('ethereum', e.deployBlock),
+    log,
+  }),
+}
+
+const live = (status: { head: number; stalled: boolean; lastError: string | null; lastRunAt: number | null; source?: ChainLive['source'] }, checker: RootChecker) => (): ChainLive => ({
+  head: status.head,
+  source: status.source ?? 'rpc',
+  stalled: status.stalled,
+  lastError: status.lastError,
+  lastRunAt: status.lastRunAt,
+  check: checker.last,
+  checkError: checker.error,
+})
+const server = await startApi({
+  ...config.api,
+  queries: new Queries(store),
+  trees,
+  live: { stellar: live(ingester.status, checkers.stellar), ethereum: live(sepolia.status, checkers.ethereum) },
+})
+log(`API on http://${config.api.host}:${config.api.port}`)
+
 const controller = new AbortController()
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => controller.abort())
 
 log(`database ${config.dbPath}`)
-await Promise.all([ingester.run(controller.signal, config.pollMs), sepolia.run(controller.signal, config.ethereumPollMs)])
+await Promise.all([
+  ingester.run(controller.signal, config.pollMs, () => checkers.stellar.run()),
+  sepolia.run(controller.signal, config.ethereumPollMs, () => checkers.ethereum.run()),
+])
+server.close()
 store.close()
 log('stopped')
