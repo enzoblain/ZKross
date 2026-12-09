@@ -149,3 +149,20 @@ test('the status carries the stored cursor even when the first read fails', asyn
   await assert.rejects(ingester.step())
   assert.equal(ingester.status.next, DEPLOY)
 })
+
+test('run stops at once when the signal aborted during a step', async () => {
+  const store = new Store(':memory:')
+  const { make } = harness({ lakeFailures: 1 })
+  const ingester = make(store)
+  const controller = new AbortController()
+  const original = ingester.step.bind(ingester)
+  ingester.step = async () => {
+    controller.abort()
+    return original()
+  }
+  // The injected sleep is bypassed to exercise the default one.
+  ;(ingester as unknown as { o: { sleep?: unknown } }).o.sleep = undefined
+  const started = Date.now()
+  await ingester.run(controller.signal, 60_000)
+  assert.ok(Date.now() - started < 1000)
+})

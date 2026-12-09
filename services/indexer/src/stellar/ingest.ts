@@ -125,6 +125,7 @@ export class StellarIngester {
       this.o.sleep ??
       ((ms: number) =>
         new Promise<void>((resolve) => {
+          if (signal.aborted) return resolve()
           const timer = setTimeout(done, ms)
           function done() {
             clearTimeout(timer)
