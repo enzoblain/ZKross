@@ -1,0 +1,76 @@
+# Roadmap
+
+The task breakdown of ZKross for the Stellar Instawards sprint (December 1 to 30, 2026). Every agent picks a task here, works only on it in a session of its own, and updates its status in its own pull request.
+
+Last updated: 2026-12-09.
+
+Crunch mode starts 2026-12-27; merge freeze 2026-12-30 18:00 Europe/Paris (see `CLAUDE.md`). Anything not done by the crunch is cut or reduced. Deliverable 3 is optional in the statement of work: cut it before cutting M1 or M2.
+
+States: ⬜ to do, 🔄 in progress, ✅ done, ✂️ cut.
+
+## Milestones
+| # | Milestone | Feature branch | Done when | Status |
+|---|-----------|----------------|-----------|--------|
+| M0 | Repository set up for agents | — | `chore/repo-setup` merged, `ci` required on `main` | 🔄 |
+| M1 | Persistent indexer and full-history recovery (Deliverable 1) | `feature/indexer` | The app recovers a private balance and the Admin view shows transfers older than 7 days, from the indexer | ⬜ |
+| M2 | Security hardening (Deliverable 2) | `feature/hardening` | Threat model, adversarial and mutation tests in CI, resource-cost table and fixes merged; hardening report in `docs/security/` | ⬜ |
+| M3 | Public testnet beta (Deliverable 3a) | `feature/public-beta` | Public beta URL live with monitoring; two-way transfers made on it, hashes recorded | ⬜ |
+| M4 | "Groth16 on Soroban" reference (Deliverable 3b) | `feature/groth16-reference` | Standalone example and tutorial pass their own CI and are published | ⬜ |
+| M5 | Completion report | `feature/sprint-report` | `docs/reports/instawards-2026-12.md` links every piece of evidence of the statement of work | ⬜ |
+
+## M0 — Repository setup
+| # | Task | Component | Depends on | Branch | Files | Done when | Status |
+|---|------|-----------|------------|--------|-------|-----------|--------|
+| 0.1 | Agent rules, hooks, CI with secret scan, roadmap | repo | — | `chore/repo-setup` | `CLAUDE.md`, `docs/agents/`, `.githooks/`, `.github/workflows/ci.yml`, `.gitleaks.toml`, `.gitleaksignore`, `docs/roadmap.md` | PR merged with `ci` green | 🔄 |
+
+## M1 — Persistent indexer (`feature/indexer`)
+| # | Task | Component | Depends on | Branch | Files | Done when | Status |
+|---|------|-----------|------------|--------|-------|-----------|--------|
+| 1.1 | Indexer design: storage schema, API shape, hosting (hard) | docs | 0.1 | `docs/indexer-design` | `docs/indexer.md` | Doc lists every event kind of both pools, the tables, the HTTP routes and how the app falls back to RPC | ⬜ |
+| 1.2 | Stellar ingestion: pool events from the first ledger, cursor pagination, retries, restart from the last cursor | services | 1.1 | `feat/indexer-stellar` | `services/indexer/` | Test on recorded RPC pages (short pages, retries) passes; a run against testnet stores every event since deployment | ⬜ |
+| 1.3 | Sepolia ingestion: pool logs from the deploy block, finality handling, backfill | services | 1.1 | `feat/indexer-sepolia` | `services/indexer/` | Test on recorded logs passes; a run against Sepolia stores every event since deployment | ⬜ |
+| 1.4 | Outbox trees and HTTP API: events, Merkle paths, encrypted notes (hard) | services | 1.2, 1.3 | `feat/indexer-api` | `services/indexer/` | Merkle paths from the API match the on-chain roots in a test; `GET` routes documented in `docs/indexer.md` | ⬜ |
+| 1.5 | "Recover from chain" reads the indexer, RPC fallback | apps | 1.4 | `feat/indexer-recovery` | `apps/frontend/src/` | Vitest covers indexer and fallback paths; clearing site data and recovering restores the full balance on testnet | ⬜ |
+| 1.6 | Admin view reads the indexer for both chains | apps | 1.4 | `feat/indexer-admin` | `apps/frontend/src/` | Admin view lists transfers older than 7 days, with their bridge links | ⬜ |
+| 1.7 | Indexer deployed on the VM with the bridge service, public API URL | services | 1.4 | `feat/indexer-deploy` | `scripts/deploy/`, `.github/workflows/deploy-service.yml` | Public endpoint returns ZKross events older than 7 days | ⬜ |
+
+## M2 — Security hardening (`feature/hardening`)
+| # | Task | Component | Depends on | Branch | Files | Done when | Status |
+|---|------|-----------|------------|--------|-------|-----------|--------|
+| 2.1 | Threat model: relayer, root poster, refund attester, auditor key, user flows (hard) | docs | 0.1 | `docs/hardening-threat-model` | `docs/security/threat-model.md` | Every actor, asset and trust assumption listed, each threat mapped to a test or an accepted risk | ⬜ |
+| 2.2 | Adversarial Soroban tests: double claim, replayed nullifier, wrong root, early and expired refund, liquidity exhaustion, malformed proofs, auth, field-size inputs, GVK mismatch (hard) | spp | 2.1 | `test/hardening-soroban` | `spp/contracts/pool-gvk/src/` | `npm run test:stellar` runs the new cases in CI | ⬜ |
+| 2.3 | Same adversarial cases on `ShieldedPool.sol` (hard) | contracts | 2.1 | `test/hardening-ethereum` | `contracts/ethereum/test/` | `npm run test:ethereum` runs the new cases in CI | ⬜ |
+| 2.4 | Extended mutation tests for `bridge_out` and `bridge_in` (hard) | scripts | 2.1 | `test/hardening-circuits` | `scripts/circuits/`, `spp/circuits/` | `mutate.mjs` kills every listed mutation; report updated; runs in CI | ⬜ |
+| 2.5 | Soroban resource-cost report per entrypoint | spp | 0.1 | `docs/hardening-resource-costs` | `scripts/`, `docs/security/resource-costs.md` | Table of CPU, memory and size per entrypoint from simulation, with the script that produced it | ⬜ |
+| 2.6 | Fix every issue found by 2.2 to 2.5 (hard) | spp | 2.2, 2.3, 2.4, 2.5 | `fix/hardening-findings` | as found | Every finding fixed or accepted in the threat model; contracts redeployed if needed and `deployments.json` updated | ⬜ |
+| 2.7 | Hardening report | docs | 2.6 | `docs/hardening-report` | `docs/security/report.md` | Report links threat model, tests, CI run, cost table and fix commits | ⬜ |
+
+## M3 — Public testnet beta (`feature/public-beta`)
+| # | Task | Component | Depends on | Branch | Files | Done when | Status |
+|---|------|-----------|------------|--------|-------|-----------|--------|
+| 3.1 | Site on Cloudflare Pages and services on the VM from `main` | repo | 1.7 | `ci/public-beta-deploy` | `.github/workflows/`, `scripts/deploy/` | Push to `main` deploys both; beta URL in the README | ⬜ |
+| 3.2 | Monitoring and uptime checks for relayer, root poster, refund attester, indexer | services | 3.1 | `feat/public-beta-monitoring` | `services/`, `docs/operations.md` | A health route per service and an uptime check alerting the operator | ⬜ |
+| 3.3 | User guide | docs | 3.1 | `docs/public-beta-guide` | `docs/user-guide.md` | Guide covers wallets, faucet, trustline, bridge, recovery, with screenshots | ⬜ |
+| 3.4 | Two-way transfers on the beta, hashes recorded | scripts | 3.2 | `test/public-beta-e2e` | `scripts/e2e/`, `docs/reports/` | Stellar → Sepolia and back done on the beta; transaction hashes listed | ⬜ |
+| 3.5 | Demo video (recorded by the user) | docs | 3.4 | — | — | Video link in the README | ⬜ |
+
+## M4 — "Groth16 on Soroban" reference (`feature/groth16-reference`)
+| # | Task | Component | Depends on | Branch | Files | Done when | Status |
+|---|------|-----------|------------|--------|-------|-----------|--------|
+| 4.1 | Minimal example: Circom circuit → browser Groth16 proof → Soroban verifier (`g1_msm`) → Freighter signing → Stellar CLI deploy (hard) | examples | 2.5 | `feat/groth16-reference-example` | `examples/groth16-soroban/` | `examples/groth16-soroban` builds, proves and verifies on testnet from its README | ⬜ |
+| 4.2 | Tutorial: byte orders, public-input encoding, resource costs | examples | 4.1 | `docs/groth16-reference-tutorial` | `examples/groth16-soroban/README.md` | A reader can follow it from a clean machine | ⬜ |
+| 4.3 | Publish as its own repository (with the user's go-ahead) | examples | 4.2 | — | — | Public repository linked from the README | ⬜ |
+
+## M5 — Completion report (`feature/sprint-report`)
+| # | Task | Component | Depends on | Branch | Files | Done when | Status |
+|---|------|-----------|------------|--------|-------|-----------|--------|
+| 5.1 | Completion report with every evidence link of the statement of work | docs | M1, M2 | `docs/sprint-report` | `docs/reports/instawards-2026-12.md` | Each deliverable has its links (PRs, CI runs, URLs, hashes, video) | ⬜ |
+
+## Later
+- Threshold auditor key and key rotation (idea 7).
+- Multi-party trusted setup (idea 4).
+- Trust-minimised root posting: threshold signers or light client (idea 6).
+- Permissionless liquidity with LP shares and fees (idea 5).
+- Liquidity rebalancing through CCTP (idea 8).
+- Timing and amount leak mitigation in the app (idea 9).
+- Third-party security audit, then an SCF Build Award application (idea 10).
