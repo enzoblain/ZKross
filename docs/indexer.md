@@ -249,8 +249,8 @@ Stellar ledgers are final once closed: no reorg handling.
   re-reads whole lists and is not affected.
 - Transaction details (sender, block time, USDC `Transfer` logs of the pool's
   transaction) come from the transaction, its receipt and its block, fetched
-  once per transaction (three at a time, to stay under the gateway's rate
-  limit) and stored, as `eth.txDetails` does today.
+  once per transaction (three transactions at a time, so at most six requests
+  in flight, to stay under the gateway's rate limit) and stored, as `eth.txDetails` does today.
 - **Measured by task 1.3** against Sepolia through Tenderly: a first catch-up
   from the deploy block (11,994,639) to the head (about 12.3 million, six
   chunks of 50,000 blocks) took a few seconds; the pool's last event is in

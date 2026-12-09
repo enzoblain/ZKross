@@ -10,8 +10,9 @@ export type LoopOptions = {
   /** Reads and stores one batch; true when the cursor moved (more may be waiting). */
   step: () => Promise<boolean>
   status: LoopStatus
-  /** Chain name, for the log. */
+  /** Chain name and the unit of its cursor, for the log. */
   label: string
+  unit: 'ledger' | 'block'
   signal: AbortSignal
   pollMs: number
   log?: (message: string) => void
@@ -47,7 +48,7 @@ export async function runLoop(o: LoopOptions) {
       o.status.stalled = true
       o.status.lastError = error instanceof Error ? error.message : String(error)
       const delay = Math.min(MAX_BACKOFF_MS, 1_000 * 2 ** (failures - 1))
-      o.log?.(`${o.label}: stalled at block or ledger ${o.status.next}: ${o.status.lastError}; retrying in ${delay / 1000} s`)
+      o.log?.(`${o.label}: stalled at ${o.unit} ${o.status.next}: ${o.status.lastError}; retrying in ${delay / 1000} s`)
       await sleep(delay)
     }
   }

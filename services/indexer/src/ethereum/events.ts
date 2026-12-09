@@ -12,6 +12,8 @@ export type RawLog = {
   txIndex: number
   logIndex: number
   txHash: string
+  /** Hash of the log's block, when the node gives it. */
+  blockHash?: string
   topics: string[]
   data: string
 }
@@ -68,6 +70,7 @@ export function canonicalizeLog(log: RawLog): CanonEvent {
       const args = decoded.args as unknown as Record<string, unknown>
       const data: Record<string, unknown> = {}
       for (const [key, arg, kind] of spec.fields) data[key] = convert(kind, args[arg])
+      if (decoded.eventName === 'NewNullifier' && args.hasGvkCiphertext === false) data.gvk_ciphertext = null
       return { ...base, name: spec.name, known: true, data }
     }
   } catch {

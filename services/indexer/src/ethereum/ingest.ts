@@ -59,6 +59,10 @@ export class EthereumIngester {
     const logs = await client.logs(from, to)
     if (anchored && (await client.blockHash(to)) !== before) throw new Error(`block ${to} changed while it was read (reorg)`)
 
+    // Each request may reach another node behind a gateway: the logs of the anchored block must carry its hash.
+    if (anchored && logs.some((l) => l.blockNumber === to && l.blockHash !== undefined && l.blockHash !== before)) {
+      throw new Error(`logs of block ${to} come from another chain than its hash (reorg)`)
+    }
     const events = logs.map(canonicalizeLog)
     for (const e of events) {
       if (!e.known && !this.unknownLogged.has(e.name)) {
@@ -87,7 +91,10 @@ export class EthereumIngester {
     const anchors = store.anchors(CHAIN)
     let match = -1
     for (const [i, a] of anchors.entries()) {
-      if ((await client.blockHash(a.number)) === a.hash) {
+      const hash = await client.blockHash(a.number)
+      // A node that cannot serve the block yet (a lagging gateway) is not a reorg: retry the poll.
+      if (hash === null) throw new Error(`block ${a.number} not available from the node yet`)
+      if (hash === a.hash) {
         match = i
         break
       }
@@ -111,7 +118,8 @@ export class EthereumIngester {
     const worker = async () => {
       for (let l = queue.shift(); l; l = queue.shift()) {
         if (!times.has(l.blockNumber)) times.set(l.blockNumber, this.o.client.blockTime(l.blockNumber))
-        const [details, time] = await Promise.all([this.o.client.txDetails(l.txHash), times.get(l.blockNumber)!])
+        const time = await times.get(l.blockNumber)!
+        const details = await this.o.client.txDetails(l.txHash)
         rows.push({ hash: l.txHash, ledger: l.blockNumber, position: l.txIndex, time, ...details })
       }
     }
@@ -134,6 +142,6 @@ export class EthereumIngester {
 
   /** Runs until `signal` aborts: catch up, then poll; retry failures with backoff (1 s doubling to 60 s). */
   run(signal: AbortSignal, pollMs: number) {
-    return runLoop({ step: () => this.step(), status: this.status, label: 'ethereum', signal, pollMs, log: this.o.log, sleep: this.o.sleep })
+    return runLoop({ step: () => this.step(), status: this.status, label: 'ethereum', unit: 'block', signal, pollMs, log: this.o.log, sleep: this.o.sleep })
   }
 }

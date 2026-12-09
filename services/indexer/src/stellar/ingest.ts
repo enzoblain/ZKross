@@ -120,6 +120,6 @@ export class StellarIngester {
 
   /** Runs until `signal` aborts: catch up, then poll; retry failures with backoff (1 s doubling to 60 s). */
   run(signal: AbortSignal, pollMs: number) {
-    return runLoop({ step: () => this.step(), status: this.status, label: 'stellar', signal, pollMs, log: this.o.log, sleep: this.o.sleep })
+    return runLoop({ step: () => this.step(), status: this.status, label: 'stellar', unit: 'ledger', signal, pollMs, log: this.o.log, sleep: this.o.sleep })
   }
 }

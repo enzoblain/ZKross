@@ -25,7 +25,10 @@ export interface EthClient {
 const behindHead = (error: unknown) =>
   /beyond current head|after last accepted block|header not found|unknown block/i.test(error instanceof Error ? error.message : String(error))
 
-const rateLimited = (error: unknown) => /rate limit|too many requests|429|-32005/i.test(String(error instanceof Error ? `${error.message} ${(error as { details?: string }).details ?? ''}` : error))
+const rateLimited = (error: unknown) => {
+  const e = error as { status?: number; code?: number; details?: string; shortMessage?: string }
+  return e?.status === 429 || e?.code === -32005 || /rate limit|too many requests/i.test(`${e?.shortMessage ?? ''} ${e?.details ?? ''}`)
+}
 
 /** Retries a request refused for rate limit, waiting 1 s, 2 s, 4 s... (the public gateways throttle bursts). */
 async function patiently<T>(fn: () => Promise<T>, pause = 1000): Promise<T> {
@@ -63,6 +66,7 @@ export function viemClient(o: { rpcUrl: string; pool: string; usdc: string; paus
             txIndex: Number(l.transactionIndex),
             logIndex: Number(l.logIndex),
             txHash: l.transactionHash,
+            blockHash: l.blockHash,
             topics: [...l.topics],
             data: l.data,
           }))

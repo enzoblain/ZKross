@@ -25,7 +25,7 @@ class FakeChain {
   }
   /** One recorded log placed in `block`, at transaction `tx`. */
   put(block: number, tx = 0) {
-    const log: RawLog = { ...NOTE, blockNumber: block, txIndex: tx, logIndex: 0, txHash: `0x${block.toString(16).padStart(8, '0')}${tx}`.padEnd(66, '0') }
+    const log: RawLog = { ...NOTE, blockNumber: block, blockHash: this.hash(block), txIndex: tx, logIndex: 0, txHash: `0x${block.toString(16).padStart(8, '0')}${tx}`.padEnd(66, '0') }
     this.logsAt.set(block, [...(this.logsAt.get(block) ?? []), log])
   }
   /** Replaces every block from `from` on: new hashes, and no log unless put again. */
@@ -189,5 +189,35 @@ test('a block that changes while its batch is read is not stored', async () => {
   const flaky = { ...client, blockHash: async (n: number) => (n === 250 && reads++ === 1 ? '0xother' : client.blockHash(n)) }
   const ingester = new EthereumIngester({ store, client: flaky, deployBlock: DEPLOY, chunk: 200, sleep: async () => {} })
   await assert.rejects(ingester.step(), /changed while it was read/)
+  assert.equal(count(store, 'events'), 0)
+})
+
+test('a block the node cannot serve yet is not a reorg: the poll fails and nothing is rolled back', async () => {
+  const store = new Store(':memory:')
+  const chain = chainWithEvents()
+  const client = chain.client()
+  let lagging = false
+  const flaky = { ...client, blockHash: async (n: number) => (lagging && n === 250 ? null : client.blockHash(n)) }
+  const ingester = new EthereumIngester({ store, client: flaky, deployBlock: DEPLOY, chunk: 30, sleep: async () => {} })
+  await catchUp(ingester)
+  const seqs = store.db.prepare('SELECT seq FROM events ORDER BY seq').all()
+  lagging = true
+  await assert.rejects(ingester.step(), /not available from the node yet/)
+  assert.equal(store.reorgs('ethereum'), 0)
+  assert.deepEqual(store.db.prepare('SELECT seq FROM events ORDER BY seq').all(), seqs)
+  assert.equal(store.cursor('ethereum', 0).next, 251)
+  lagging = false
+  await catchUp(ingester)
+  assert.equal(store.reorgs('ethereum'), 0)
+})
+
+test('logs of the anchored block that carry another block hash fail the batch', async () => {
+  const store = new Store(':memory:')
+  const chain = chainWithEvents()
+  chain.put(250)
+  const client = chain.client()
+  const stale = { ...client, logs: async (f: number, t: number) => (await client.logs(f, t)).map((l) => (l.blockNumber === 250 ? { ...l, blockHash: '0xstale' } : l)) }
+  const ingester = new EthereumIngester({ store, client: stale, deployBlock: DEPLOY, chunk: 200, sleep: async () => {} })
+  await assert.rejects(ingester.step(), /another chain/)
   assert.equal(count(store, 'events'), 0)
 })
