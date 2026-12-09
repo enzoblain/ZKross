@@ -2,6 +2,7 @@
 // keeps the full testnet history (the Admin view needs them). Same reading as
 // `txDetails` in apps/frontend/src/lib/stellar.ts, with amounts as decimal text.
 import type { TxRow } from '../db.ts'
+import { fetchWithTimeout } from '../http.ts'
 
 type Operation = {
   source_account: string
@@ -19,7 +20,7 @@ export async function txDetails(
   horizonUrl: string,
   usdc: { code: string; issuer: string },
   hash: string,
-  fetchFn: (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }> = (u) => fetch(u),
+  fetchFn: (url: string) => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }> = (u) => fetchWithTimeout(u),
 ): Promise<Pick<TxRow, 'sender' | 'usdc'>> {
   const response = await fetchFn(`${horizonUrl}/transactions/${hash}/operations?limit=200`)
   if (!response.ok) throw new Error(`Horizon has no transaction ${hash} (HTTP ${response.status})`)

@@ -7,6 +7,7 @@ import { decompress } from 'fzstd'
 
 import type { Cursor } from '../db.ts'
 import type { RawEvent } from '../events.ts'
+import { fetchWithTimeout } from '../http.ts'
 import type { Batch } from './types.ts'
 
 const LEDGERS_PER_PARTITION = 64_000
@@ -81,11 +82,13 @@ export class DataLakeSource {
       batchSize?: number
       /** Files downloaded at once. */
       concurrency?: number
+      /** Deadline of one download (ms). */
+      timeoutMs?: number
     },
   ) {}
 
   private get fetch(): Fetch {
-    return this.options.fetch ?? ((url) => fetch(url))
+    return this.options.fetch ?? ((url) => fetchWithTimeout(url, this.options.timeoutMs))
   }
 
   /** Refuses an archive of another network (a testnet reset changes the folder). */

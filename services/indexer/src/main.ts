@@ -3,14 +3,13 @@
 // trees against both pools after each catch-up, and serves the read-only HTTP
 // API. Use `-- --rebuild` to recompute the derived tables from the stored
 // events.
-import { rpc } from '@stellar/stellar-sdk'
-
 import { startApi, type ChainLive } from './api.ts'
 import { loadConfig } from './config.ts'
 import { Store } from './db.ts'
 import { viemClient } from './ethereum/client.ts'
 import { EthereumIngester } from './ethereum/ingest.ts'
 import { ethereumPoolReader } from './ethereum/pool-reader.ts'
+import { stellarRpc } from './http.ts'
 import { Queries } from './queries.ts'
 import { DataLakeSource } from './stellar/datalake-source.ts'
 import { txDetails } from './stellar/horizon.ts'
@@ -41,7 +40,7 @@ if (process.argv.includes('--rebuild')) {
 }
 
 const s = config.stellar
-const stellarServer = new rpc.Server(s.rpcUrl)
+const stellarServer = stellarRpc(s.rpcUrl)
 const ingester = new StellarIngester({
   store,
   rpc: new RpcSource(stellarServer, s.pool),
