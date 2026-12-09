@@ -236,8 +236,13 @@ Stellar ledgers are final once closed: no reorg handling.
   seconds, and handles reorgs. When a batch ends above the `finalized` block,
   it records the hash of the batch's last block in `block_hashes` (read before
   and after the logs, so both belong to one chain; a mismatch fails the batch).
-  Each poll first compares the recorded hashes with the chain's, highest
-  first: at the first one that still matches, everything below it is
+  Because each request may reach another node behind a gateway, the logs of
+  that block must also carry the same block hash (`blockHash` of the log), or
+  the batch fails and is read again.
+  A node that cannot serve a recorded block yet (a gateway a block behind)
+  is not a reorg: the poll fails, nothing is rolled back, and the retry
+  comes after the backoff. Each poll first compares the recorded hashes with
+  the chain's, highest first: at the first one that still matches, everything below it is
   unchanged, and the blocks above it are rolled back: their events, derived
   rows, transactions and hashes are deleted and the cursor moves back, in one
   transaction. If none matches, the rollback goes back to just after
