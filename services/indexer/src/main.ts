@@ -1,11 +1,13 @@
 // Entry point: `npm run indexer` (from the repository root). Runs the Stellar
-// ingester against the configured database; the Sepolia ingester and the HTTP
-// API join in tasks 1.3 and 1.4. Use `-- --rebuild` to recompute the derived
+// and Sepolia ingesters against the configured database; the HTTP API joins
+// in task 1.4. Use `-- --rebuild` to recompute the derived
 // tables from the stored events.
 import { rpc } from '@stellar/stellar-sdk'
 
 import { loadConfig } from './config.ts'
 import { Store } from './db.ts'
+import { viemClient } from './ethereum/client.ts'
+import { EthereumIngester } from './ethereum/ingest.ts'
 import { DataLakeSource } from './stellar/datalake-source.ts'
 import { txDetails } from './stellar/horizon.ts'
 import { StellarIngester } from './stellar/ingest.ts'
@@ -19,6 +21,9 @@ store.checkIdentity({
   'stellar.passphrase': config.stellar.passphrase,
   'stellar.pool': config.stellar.pool,
   'stellar.deployLedger': String(config.stellar.deployLedger),
+  'ethereum.chainId': String(config.ethereum.chainId),
+  'ethereum.pool': config.ethereum.pool.toLowerCase(),
+  'ethereum.deployBlock': String(config.ethereum.deployBlock),
 })
 
 if (process.argv.includes('--rebuild')) {
@@ -39,10 +44,19 @@ const ingester = new StellarIngester({
   log,
 })
 
+const e = config.ethereum
+const sepolia = new EthereumIngester({
+  store,
+  client: viemClient({ rpcUrl: e.rpcUrl, pool: e.pool, usdc: e.usdc }),
+  deployBlock: e.deployBlock,
+  chunk: e.logChunk,
+  log,
+})
+
 const controller = new AbortController()
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => controller.abort())
 
 log(`database ${config.dbPath}`)
-await ingester.run(controller.signal, config.pollMs)
+await Promise.all([ingester.run(controller.signal, config.pollMs), sepolia.run(controller.signal, config.ethereumPollMs)])
 store.close()
 log('stopped')

@@ -30,7 +30,7 @@ export type CanonEvent = {
   raw: string
 }
 
-type Kind = 'h32' | 'int' | 'dec' | 'bytes' | 'gvk' | 'gvkOpt' | 'str' | 'bool'
+export type Kind = 'h32' | 'int' | 'dec' | 'bytes' | 'gvk' | 'gvkOpt' | 'str' | 'bool'
 type Spec = { name: string; topics: [string, Kind][]; fields: [string, Kind][] }
 
 const SPECS: Record<string, Spec> = {
@@ -98,20 +98,21 @@ const SPECS: Record<string, Spec> = {
 /** 32-byte value as `0x` plus 64 lowercase hex digits. */
 export const hex32 = (v: bigint | number | string) => `0x${BigInt(v).toString(16).padStart(64, '0')}`
 
-const toHex = (v: unknown) => {
+export const toHex = (v: unknown) => {
+  if (typeof v === 'string') return v.toLowerCase()
   const bytes = v instanceof Uint8Array ? v : Uint8Array.from(v as ArrayLike<number>)
   return `0x${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`
 }
 
 /** A GVK ciphertext as `{rx, ry, c1, c2, c3}`; null when absent or all zero (refund notes). */
-function gvk(v: unknown): Record<string, string> | null {
+export function gvk(v: unknown): Record<string, string> | null {
   if (v === null || v === undefined) return null
   const o = v as { r: { x: bigint; y: bigint }; c1: bigint; c2: bigint; c3: bigint }
   const out = { rx: hex32(o.r.x), ry: hex32(o.r.y), c1: hex32(o.c1), c2: hex32(o.c2), c3: hex32(o.c3) }
   return Object.values(out).every((x) => BigInt(x) === 0n) ? null : out
 }
 
-function convert(kind: Kind, v: unknown): unknown {
+export function convert(kind: Kind, v: unknown): unknown {
   switch (kind) {
     case 'h32':
       return hex32(v as bigint)

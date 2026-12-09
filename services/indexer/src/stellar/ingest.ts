@@ -5,6 +5,7 @@
 // retries with backoff.
 import type { Store, TxRow } from '../db.ts'
 import { canonicalize } from '../events.ts'
+import { runLoop } from '../run-loop.ts'
 import type { DataLakeSource } from './datalake-source.ts'
 import type { RpcSource } from './rpc-source.ts'
 
@@ -32,7 +33,6 @@ export type IngesterOptions = {
 }
 
 const CHAIN = 'stellar'
-const MAX_BACKOFF_MS = 60_000
 
 export class StellarIngester {
   readonly status: IngesterStatus = { source: null, next: 0, head: 0, stalled: false, lastError: null }
@@ -119,37 +119,7 @@ export class StellarIngester {
   }
 
   /** Runs until `signal` aborts: catch up, then poll; retry failures with backoff (1 s doubling to 60 s). */
-  async run(signal: AbortSignal, pollMs: number) {
-    // The default sleep ends as soon as the signal aborts, so Ctrl+C is not held up by a backoff.
-    const sleep =
-      this.o.sleep ??
-      ((ms: number) =>
-        new Promise<void>((resolve) => {
-          if (signal.aborted) return resolve()
-          const timer = setTimeout(done, ms)
-          function done() {
-            clearTimeout(timer)
-            signal.removeEventListener('abort', done)
-            resolve()
-          }
-          signal.addEventListener('abort', done)
-        }))
-    let failures = 0
-    while (!signal.aborted) {
-      try {
-        const moved = await this.step()
-        failures = 0
-        this.status.stalled = false
-        this.status.lastError = null
-        if (!moved) await sleep(pollMs)
-      } catch (error) {
-        failures++
-        this.status.stalled = true
-        this.status.lastError = error instanceof Error ? error.message : String(error)
-        const delay = Math.min(MAX_BACKOFF_MS, 1_000 * 2 ** (failures - 1))
-        this.o.log?.(`stellar: stalled at ledger ${this.status.next}: ${this.status.lastError}; retrying in ${delay / 1000} s`)
-        await sleep(delay)
-      }
-    }
+  run(signal: AbortSignal, pollMs: number) {
+    return runLoop({ step: () => this.step(), status: this.status, label: 'stellar', signal, pollMs, log: this.o.log, sleep: this.o.sleep })
   }
 }

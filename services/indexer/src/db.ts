@@ -26,6 +26,11 @@ export type TxRow = {
   usdc: { from: string; to: string; amount: string }[]
 }
 
+/** A block whose hash was recorded when it was read (Sepolia, above `finalized`). */
+export type Anchor = { number: number; hash: string }
+
+const DERIVED_TABLES = ['notes', 'nullifiers', 'bridge_outs', 'bridge_ins', 'settlements', 'remote_roots', 'liquidity']
+
 /** What the database was built for; it refuses to start for anything else. */
 export type Identity = Record<string, string>
 
@@ -101,9 +106,12 @@ export class Store {
    * details and the new cursor, atomically. Writing an event twice is a no-op.
    * @returns the number of events that were new
    */
-  applyBatch(chain: Chain, events: CanonEvent[], txs: TxRow[], cursor: Cursor): number {
+  applyBatch(chain: Chain, events: CanonEvent[], txs: TxRow[], cursor: Cursor, anchor?: Anchor): number {
     return this.transaction(() => {
       let added = 0
+      if (anchor) {
+        this.db.prepare('INSERT OR REPLACE INTO block_hashes (chain, number, hash) VALUES (?, ?, ?)').run(chain, anchor.number, anchor.hash)
+      }
       const insertTx = this.db.prepare(
         'INSERT OR IGNORE INTO transactions (chain, hash, ledger, position, time, sender, usdc) VALUES (?, ?, ?, ?, ?, ?, ?)',
       )
@@ -124,6 +132,43 @@ export class Store {
         )
         .run(chain, cursor.next, cursor.rpcCursor, Date.now())
       return added
+    })
+  }
+
+  /** Block hashes kept for reorg detection, highest first. */
+  anchors(chain: Chain): Anchor[] {
+    return this.db.prepare('SELECT number, hash FROM block_hashes WHERE chain = ? ORDER BY number DESC').all(chain) as Anchor[]
+  }
+
+  /** Forgets the hashes at or below `through` (finalized blocks cannot reorg). */
+  pruneAnchors(chain: Chain, through: number) {
+    this.db.prepare('DELETE FROM block_hashes WHERE chain = ? AND number <= ?').run(chain, through)
+  }
+
+  /** How many rollbacks a chain has had (`/v1/status`). */
+  reorgs(chain: Chain): number {
+    const row = this.db.prepare('SELECT value FROM meta WHERE key = ?').get(`reorgs.${chain}`) as { value: string } | undefined
+    return Number(row?.value ?? 0)
+  }
+
+  /**
+   * Undoes a reorg in one transaction: deletes the events, derived rows,
+   * transactions and block hashes from `from` on, and moves the cursor back to
+   * `from`.
+   * @returns the number of events deleted
+   */
+  rollback(chain: Chain, from: number): number {
+    return this.transaction(() => {
+      const seqs = 'SELECT seq FROM events WHERE chain = ? AND ledger >= ?'
+      for (const table of DERIVED_TABLES) this.db.prepare(`DELETE FROM ${table} WHERE chain = ? AND seq IN (${seqs})`).run(chain, chain, from)
+      const deleted = this.db.prepare('DELETE FROM events WHERE chain = ? AND ledger >= ?').run(chain, from).changes
+      this.db.prepare('DELETE FROM transactions WHERE chain = ? AND ledger >= ?').run(chain, from)
+      this.db.prepare('DELETE FROM block_hashes WHERE chain = ? AND number >= ?').run(chain, from)
+      this.db.prepare('UPDATE cursors SET next = ?, updated_at = ? WHERE chain = ?').run(from, Date.now(), chain)
+      this.db
+        .prepare("INSERT INTO meta (key, value) VALUES (?, '1') ON CONFLICT (key) DO UPDATE SET value = CAST(value AS INTEGER) + 1")
+        .run(`reorgs.${chain}`)
+      return deleted
     })
   }
 
@@ -166,7 +211,7 @@ export class Store {
   /** Recomputes every derived table from `events` (the `--rebuild` command). */
   rebuildDerived() {
     this.transaction(() => {
-      for (const table of ['notes', 'nullifiers', 'bridge_outs', 'bridge_ins', 'settlements', 'remote_roots', 'liquidity']) {
+      for (const table of DERIVED_TABLES) {
         this.db.exec(`DELETE FROM ${table}`)
       }
       const rows = this.db.prepare('SELECT seq, chain, name, data FROM events ORDER BY seq').all() as {
