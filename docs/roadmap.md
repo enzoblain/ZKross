@@ -11,7 +11,7 @@ States: ⬜ to do, 🔄 in progress, ✅ done, ✂️ cut.
 ## Milestones
 | # | Milestone | Feature branch | Done when | Status |
 |---|-----------|----------------|-----------|--------|
-| M0 | Repository set up for agents | — | `chore/repo-setup` merged, `ci` required on `main` | 🔄 |
+| M0 | Repository set up for agents | — | `chore/repo-setup` merged, `ci` required on `main` | ✅ |
 | M1 | Persistent indexer and full-history recovery (Deliverable 1) | `feature/indexer` | The app recovers a private balance and the Admin view shows transfers older than 7 days, from the indexer | ⬜ |
 | M2 | Security hardening (Deliverable 2) | `feature/hardening` | Threat model, adversarial and mutation tests in CI, resource-cost table and fixes merged; hardening report in `docs/security/` | ⬜ |
 | M3 | Public testnet beta (Deliverable 3a) | `feature/public-beta` | Public beta URL live with monitoring; two-way transfers made on it, hashes recorded | ⬜ |
@@ -21,7 +21,7 @@ States: ⬜ to do, 🔄 in progress, ✅ done, ✂️ cut.
 ## M0 — Repository setup
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
-| 0.1 | Agent rules, hooks, CI with secret scan, roadmap | repo | — | `chore/repo-setup` | `CLAUDE.md`, `docs/agents/`, `.githooks/`, `.github/workflows/ci.yml`, `.gitleaks.toml`, `.gitleaksignore`, `docs/roadmap.md` | PR merged with `ci` green | 🔄 |
+| 0.1 | Agent rules, hooks, CI with secret scan, roadmap | repo | — | `chore/repo-setup` | `CLAUDE.md`, `docs/agents/`, `.githooks/`, `.github/workflows/ci.yml`, `.gitleaks.toml`, `.gitleaksignore`, `docs/roadmap.md` | PR merged with `ci` green (#1) | ✅ |
 
 ## M1 — Persistent indexer (`feature/indexer`)
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
