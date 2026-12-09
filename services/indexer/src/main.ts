@@ -87,9 +87,11 @@ const checkers = {
   }),
 }
 
-const live = (status: { head: number; stalled: boolean; lastError: string | null; lastRunAt: number | null; source?: ChainLive['source'] }, checker: RootChecker) => (): ChainLive => ({
+type IngestStatus = { head: number; stalled: boolean; lastError: string | null; lastRunAt: number | null }
+// Sepolia has one source, RPC; Stellar reports which one it is reading (null before its first batch).
+const live = (status: IngestStatus & { source?: ChainLive['source'] }, checker: RootChecker) => (): ChainLive => ({
   head: status.head,
-  source: status.source ?? 'rpc',
+  source: 'source' in status ? (status.source ?? null) : 'rpc',
   stalled: status.stalled,
   lastError: status.lastError,
   lastRunAt: status.lastRunAt,

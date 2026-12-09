@@ -20,8 +20,9 @@ function recordedPool(over: Partial<{ known: (root: bigint) => boolean; root: st
   return { reader, calls }
 }
 
-const verifiedColumns = (store: Store, chain: string) =>
-  store.db.prepare('SELECT verified, verified_at FROM cursors WHERE chain = ?').get(chain) as { verified: number | null; verified_at: number | null }
+const verifiedColumns = (store: Store, chain: string) => ({
+  ...(store.db.prepare('SELECT verified, verified_at FROM cursors WHERE chain = ?').get(chain) as { verified: number | null; verified_at: number | null }),
+})
 
 describe('checkRoots', () => {
   it('verifies the recorded Sepolia events against the on-chain roots and fills cursors.verified', async () => {
