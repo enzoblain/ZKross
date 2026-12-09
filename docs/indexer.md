@@ -157,16 +157,23 @@ Both ingesters follow the same rules:
    transaction position, event position); writing it twice is a no-op.
 4. **Never skip.** If no source covers the next ledger or block, the
    ingester stops advancing, retries with backoff (1 s doubling to 60 s) and
-   reports the stall in `/v1/status`.
+   reports the stall in `/v1/status`. Every request has a 30-second deadline
+   (`http.ts`: data lake, Horizon, Stellar RPC, Sepolia RPC), so a request
+   hanging on a dead connection after a network change becomes a retried
+   failure instead of a silent, permanent stall. Errors are stored, logged
+   and served with their URLs replaced by `<url>`, since an RPC URL may hold
+   an API key.
 5. **Verified.** After each catch-up, the roots of the note tree and the
    outbox tree rebuilt from the stored events are checked against the pool:
    the note-tree root must be a known root (`is_known_root` on Stellar,
    `isKnownRoot` on Ethereum, which keep the last 90 roots), and the outbox
    root must equal `get_outbox_root` / `getOutboxRoot` whenever the rebuilt
-   outbox holds `outbox_next_index` / `outboxNextIndex` leaves (if the chain
-   already has more, the check runs again after the next batch; Ethereum is
-   read at the last ingested block, Stellar by simulation at the latest
-   ledger, the only state Soroban serves). A mismatch means missing or extra
+   outbox holds `outbox_next_index` / `outboxNextIndex` leaves. A pool with
+   more outbox leaves is a mismatch (a missing bridge out) unless it was read
+   at a ledger the indexer has not ingested yet: then the check runs again
+   after the next batch. Ethereum is read at the last ingested block, so it
+   is never ahead there; Stellar is read by simulation at the latest ledger
+   (the only state Soroban serves), and the simulation's ledger decides. A mismatch means missing or extra
    events: the ingester logs it, writes `verified = 0` in `cursors`, reports
    `"verified": false` in `/v1/status`, and keeps serving (the app then falls
    back, see below). A match writes `verified = 1`; both write `verified_at`.
@@ -175,8 +182,9 @@ Both ingesters follow the same rules:
    neither root changed since a conclusive check less than 10 minutes old, so
    an idle chain is re-read every 10 minutes, not every poll. A leaf index
    missing from the database (a gap) fails the check. A failure to read the
-   pool (RPC down) is logged and shown as `checkError` in `/v1/status`;
-   ingestion goes on and the check runs again after the next catch-up.
+   pool (RPC down) or to rebuild a tree is logged and shown as `checkError`
+   in `/v1/status`; ingestion goes on and the check runs again after the next
+   catch-up.
 
 ### Stellar (task 1.2)
 
@@ -378,7 +386,13 @@ served: the app keeps reading it from the chain, where it never expires.
 
 CORS answers only the origins in `ZKROSS_INDEXER_ORIGINS` (a request with
 another `Origin` gets 403; scripts, which send none, are served). Each client
-IP gets `ZKROSS_INDEXER_RATE` requests per minute.
+gets `ZKROSS_INDEXER_RATE` requests per minute: an IPv4 address, or an IPv6
+/64 (one host usually owns a whole /64). With `ZKROSS_INDEXER_TRUST_PROXY=1`
+the client is the **last** `X-Forwarded-For` address, the one the proxy
+appended; earlier ones are written by the client and ignored. At most 10,000
+clients are tracked at once (the oldest is forgotten past that), and expired
+windows are dropped once a minute, so a client rotating addresses can neither
+grow memory nor slow requests down.
 
 There is deliberately no per-user route (no "notes of key X"): every client
 downloads the same public lists and trial-decrypts them locally, so the
@@ -539,7 +553,7 @@ Settings (environment variables; the indexer's are all read and listed in
 | `ZKROSS_INDEXER_DB` | `services/indexer/data/indexer.sqlite` | Database file |
 | `ZKROSS_INDEXER_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | Origins allowed by CORS |
 | `ZKROSS_INDEXER_RATE` | `120` | Requests per minute per IP |
-| `ZKROSS_INDEXER_TRUST_PROXY` | unset | `1` behind Caddy or a tunnel: the client IP for the rate limit is then read from the first `X-Forwarded-For` address, as the relayer's `ZKROSS_RELAYER_TRUST_PROXY` does (Cloudflare Tunnel sets it); unset, the header is ignored |
+| `ZKROSS_INDEXER_TRUST_PROXY` | unset | `1` behind Caddy or a tunnel: the client IP for the rate limit is then read from the last `X-Forwarded-For` address, the one the proxy appended (Cloudflare Tunnel sets it); unset, the header is ignored |
 | `ZKROSS_STELLAR_ARCHIVE_URL` | the AWS data-lake folder above | Stellar ledger data lake |
 | `SEPOLIA_RPC_URL` | `https://sepolia.gateway.tenderly.co` | Sepolia RPC with full log history (shared with `services/bridge`), also used for the root check |
 | `VITE_INDEXER_URL` | unset (RPC only) | Frontend: the indexer's base URL |

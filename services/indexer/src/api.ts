@@ -6,6 +6,7 @@
 import http from 'node:http'
 
 import type { Chain } from './db.ts'
+import { redactUrls } from './http.ts'
 import type { Queries } from './queries.ts'
 import type { ChainTrees } from './trees/chain-trees.ts'
 import { toHex, type MerkleTree } from './trees/merkle.ts'
@@ -34,8 +35,10 @@ export type ApiOptions = {
   origins: string[]
   /** Requests per minute per IP. */
   ratePerMinute: number
-  /** Read the client IP from the first `X-Forwarded-For` address (behind a proxy or tunnel). */
+  /** Read the client IP from the last `X-Forwarded-For` address, the one the proxy or tunnel added. */
   trustProxy: boolean
+  /** Clients the rate limit tracks at once (default 10,000); past it the oldest is forgotten. */
+  maxClients?: number
   now?: () => number
 }
 
@@ -44,6 +47,24 @@ const DEFAULT_LIMIT = 500
 const MAX_LIMIT = 1_000
 /** `/health` fails when an ingester has not finished a step for this long. */
 const HEALTH_MS = 2 * 60_000
+/** Rate-limit window (ms). */
+const WINDOW_MS = 60_000
+
+/**
+ * The rate-limit key of a client address: IPv4 as is, IPv6 by its /64 (one
+ * host usually owns a whole /64, so per-address keys would be free to rotate).
+ */
+export function clientKey(ip: string): string {
+  const address = ip.replace(/%.*$/, '')
+  if (!address.includes(':')) return address
+  const mapped = address.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/i)
+  if (mapped) return mapped[1]!
+  const [head = '', tail] = address.toLowerCase().split('::')
+  const left = head ? head.split(':') : []
+  const right = tail ? tail.split(':') : []
+  const groups = tail === undefined ? left : [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right]
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':')}::/64`
+}
 
 class HttpError extends Error {
   constructor(
@@ -66,17 +87,25 @@ function intParam(url: URL, name: string, fallback: number | undefined, max = Nu
 export function createApi(o: ApiOptions): http.RequestListener {
   const now = o.now ?? Date.now
   const hits = new Map<string, { count: number; since: number }>()
+  // Expired windows are dropped on a timer, never by scanning the map during a request.
+  setInterval(() => {
+    const t = now()
+    for (const [k, h] of hits) if (t - h.since > WINDOW_MS) hits.delete(k)
+  }, WINDOW_MS).unref()
 
   function limited(ip: string): boolean {
+    const key = clientKey(ip)
     const t = now()
-    if (hits.size > 10_000) for (const [k, h] of hits) if (t - h.since > 60_000) hits.delete(k)
-    const h = hits.get(ip)
-    if (!h || t - h.since > 60_000) {
-      hits.set(ip, { count: 1, since: t })
-      return false
+    const h = hits.get(key)
+    if (h && t - h.since <= WINDOW_MS) {
+      h.count++
+      return h.count > o.ratePerMinute
     }
-    h.count++
-    return h.count > o.ratePerMinute
+    // A new window moves the client to the end, so the first entry is always the oldest.
+    hits.delete(key)
+    if (hits.size >= (o.maxClients ?? 10_000)) hits.delete(hits.keys().next().value!)
+    hits.set(key, { count: 1, since: t })
+    return false
   }
 
   function indexedTo(chain: Chain) {
@@ -97,14 +126,14 @@ export function createApi(o: ApiOptions): http.RequestListener {
       verified: cursor?.verified ?? null,
       verifiedAt: cursor?.verifiedAt ?? null,
       check: live.check,
-      checkError: live.checkError,
+      checkError: live.checkError && redactUrls(live.checkError),
       reorgs: o.queries.reorgs(chain),
       notes: counts.notes,
       bridgeOuts: counts.bridgeOuts,
       events: counts.events,
       source: live.source,
       stalled: live.stalled,
-      lastError: live.lastError,
+      lastError: live.lastError && redactUrls(live.lastError),
     }
   }
 
@@ -191,7 +220,8 @@ export function createApi(o: ApiOptions): http.RequestListener {
       return res.end()
     }
     if (req.method !== 'GET') return send(405, { error: 'only GET is served' })
-    const forwarded = o.trustProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',')[0]!.trim() : ''
+    // The proxy appends the address it saw: the last entry. Earlier ones come from the client and are not trusted.
+    const forwarded = o.trustProxy ? (String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1) ?? '').trim() : ''
     if (limited(forwarded || req.socket.remoteAddress || '?')) return send(429, { error: 'too many requests' })
     try {
       send(200, route(new URL(req.url ?? '/', 'http://indexer')))

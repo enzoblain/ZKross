@@ -3,7 +3,7 @@ import type http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { after, before, describe, it } from 'node:test'
 
-import { startApi, type ChainLive } from './api.ts'
+import { clientKey, startApi, type ChainLive } from './api.ts'
 import { Queries } from './queries.ts'
 import { bridgeOutEvent, noteEvent, SEPOLIA, sepoliaStore } from './test-helpers.ts'
 import { ChainTrees } from './trees/chain-trees.ts'
@@ -177,13 +177,81 @@ describe('HTTP API limits', () => {
     })
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
     try {
-      const as = (ip: string, path = '/v1/stellar/notes') => fetch(base + path, { headers: { 'x-forwarded-for': `${ip}, 10.0.0.1` } })
+      // The proxy appends the client's address; what the client wrote before it is ignored.
+      let spoof = 0
+      const as = (ip: string, path = '/v1/stellar/notes') => fetch(base + path, { headers: { 'x-forwarded-for': `10.9.9.${spoof++}, ${ip}` } })
       assert.equal((await as('1.1.1.1')).status, 503)
       assert.equal((await as('1.1.1.1', '/v1/status')).status, 200)
       assert.equal((await as('1.1.1.1')).status, 429)
       assert.equal((await as('2.2.2.2', '/v1/ethereum/notes')).status, 200)
+      // One IPv6 /64 is one client.
+      assert.equal((await as('2001:db8:1:2::1')).status, 503)
+      assert.equal((await as('2001:db8:1:2::ffff')).status, 503)
+      assert.equal((await as('2001:db8:1:2:aaaa::2')).status, 429)
     } finally {
       server.close()
     }
+  })
+
+  it('tracks a bounded number of clients, forgetting the oldest', async () => {
+    const store = sepoliaStore()
+    const idle: ChainLive = { head: 0, source: null, stalled: false, lastError: null, lastRunAt: null, check: null, checkError: null }
+    const server = await startApi({
+      host: '127.0.0.1',
+      port: 0,
+      origins: [],
+      ratePerMinute: 1,
+      trustProxy: true,
+      maxClients: 2,
+      queries: new Queries(store),
+      trees: { stellar: new ChainTrees(store, 'stellar'), ethereum: new ChainTrees(store, 'ethereum') },
+      live: { stellar: () => idle, ethereum: () => idle },
+    })
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    try {
+      const as = async (ip: string) => (await fetch(`${base}/health`, { headers: { 'x-forwarded-for': ip } })).status
+      assert.equal(await as('1.1.1.1'), 503)
+      assert.equal(await as('1.1.1.1'), 429)
+      assert.equal(await as('2.2.2.2'), 503)
+      assert.equal(await as('3.3.3.3'), 503)
+      // 1.1.1.1 was the oldest and was forgotten when 3.3.3.3 arrived; 3.3.3.3 is still tracked.
+      assert.equal(await as('1.1.1.1'), 503)
+      assert.equal(await as('3.3.3.3'), 429)
+    } finally {
+      server.close()
+    }
+  })
+
+  it('serves errors without the URLs they quote', async () => {
+    const store = sepoliaStore()
+    const failing: ChainLive = {
+      head: 0, source: 'rpc', stalled: true, lastRunAt: null, check: null,
+      lastError: 'HTTP request failed. URL: https://eth-sepolia.example/v2/secret-key Details: timeout',
+      checkError: 'fetch https://rpc.example/?key=abc failed',
+    }
+    const server = await startApi({
+      host: '127.0.0.1', port: 0, origins: [], ratePerMinute: 100, trustProxy: false,
+      queries: new Queries(store),
+      trees: { stellar: new ChainTrees(store, 'stellar'), ethereum: new ChainTrees(store, 'ethereum') },
+      live: { stellar: () => failing, ethereum: () => failing },
+    })
+    try {
+      const body = (await (await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/status`)).json()) as any
+      assert.equal(body.ethereum.lastError, 'HTTP request failed. URL: <url> Details: timeout')
+      assert.equal(body.ethereum.checkError, 'fetch <url> failed')
+    } finally {
+      server.close()
+    }
+  })
+})
+
+describe('clientKey', () => {
+  it('keys IPv4 by address and IPv6 by /64', () => {
+    assert.equal(clientKey('203.0.113.7'), '203.0.113.7')
+    assert.equal(clientKey('::ffff:203.0.113.7'), '203.0.113.7')
+    assert.equal(clientKey('2001:db8:0:1::5'), '2001:db8:0:1::/64')
+    assert.equal(clientKey('2001:0db8:0000:0001:ffff:1:2:3'), '2001:db8:0:1::/64')
+    assert.equal(clientKey('fe80::1%en0'), 'fe80:0:0:0::/64')
+    assert.equal(clientKey('::1'), '0:0:0:0::/64')
   })
 })

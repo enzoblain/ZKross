@@ -2,20 +2,24 @@
 // the trees rebuilt from the stored events are compared with the pool. The
 // note-tree root must be one of the pool's known roots (the last 90); the
 // outbox root must equal the pool's whenever the rebuilt outbox holds as many
-// leaves as the pool's, and is checked again after the next batch otherwise.
+// leaves as the pool's. A pool with more leaves is a mismatch, unless its
+// state is from a ledger not ingested yet (Stellar): then the check runs again
+// after the next batch.
 // A mismatch means missing or extra events: the chain is marked unverified.
 import type { Chain, Store } from './db.ts'
+import { redactUrls } from './http.ts'
 import { toHex } from './trees/merkle.ts'
 import type { ChainTrees } from './trees/chain-trees.ts'
 
 /** The pool's state the check reads, at the last ingested ledger or block where the chain allows it. */
 export interface PoolReader {
   isKnownRoot(root: bigint, at: number): Promise<boolean>
-  outbox(at: number): Promise<{ root: bigint; nextIndex: number }>
+  /** The outbox root and leaf count, and the ledger or block whose state they are. */
+  outbox(at: number): Promise<{ root: bigint; nextIndex: number; ledger: number }>
 }
 
 export type RootCheck = {
-  /** true: both trees match; false: a mismatch; null: the outbox could not be compared yet (the pool has more leaves). */
+  /** true: both trees match; false: a mismatch; null: the outbox could not be compared yet (the pool, read at a later ledger, has more leaves). */
   verified: boolean | null
   /** Last ledger or block ingested when the check ran. */
   at: number
@@ -43,7 +47,10 @@ export async function checkRoots(
   const noteRoot = notes.root()
   const [known, pool] = await Promise.all([reader.isKnownRoot(noteRoot, at), reader.outbox(at)])
   const outboxRoot = outbox.root()
-  const match = pool.nextIndex === outbox.size ? pool.root === outboxRoot : pool.nextIndex < outbox.size ? false : null
+  // A pool with more outbox leaves is a mismatch (a missing bridge out), unless it was read at a ledger
+  // the indexer has not ingested yet (Stellar reads the latest ledger): then the check runs again later.
+  const match =
+    pool.nextIndex === outbox.size ? pool.root === outboxRoot : pool.nextIndex < outbox.size || pool.ledger <= at ? false : null
   const notesOk = known && gaps.notes === null
   const verified = !notesOk || match === false || gaps.outbox !== null ? false : match === null ? null : true
   const time = now()
@@ -86,19 +93,20 @@ export class RootChecker {
   async run(): Promise<void> {
     const { chain, trees } = this.o
     const now = this.o.now ?? Date.now
-    trees.sync()
     const last = this.last
-    if (
-      last &&
-      this.error === null &&
-      last.verified !== null &&
-      last.notes.root === toHex(trees.notes.root()) &&
-      last.outbox.root === toHex(trees.outbox.root()) &&
-      now() - last.time < RECHECK_MS
-    ) {
-      return
-    }
+    // Everything inside the try: a tree failure is a check error, not an ingestion stall.
     try {
+      trees.sync()
+      if (
+        last &&
+        this.error === null &&
+        last.verified !== null &&
+        last.notes.root === toHex(trees.notes.root()) &&
+        last.outbox.root === toHex(trees.outbox.root()) &&
+        now() - last.time < RECHECK_MS
+      ) {
+        return
+      }
       const check = await checkRoots(this.o.store, chain, trees, this.o.reader, this.o.at(), now)
       if (check.verified === false && last?.verified !== false) {
         this.o.log?.(`${chain}: root check failed at ${check.at}: ${JSON.stringify({ notes: check.notes, outbox: check.outbox })}`)
@@ -108,7 +116,7 @@ export class RootChecker {
       this.last = check
       this.error = null
     } catch (error) {
-      this.error = error instanceof Error ? error.message : String(error)
+      this.error = redactUrls(error instanceof Error ? error.message : String(error))
       this.o.log?.(`${chain}: root check could not run: ${this.error}`)
     }
   }

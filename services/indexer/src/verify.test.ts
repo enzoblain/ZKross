@@ -8,14 +8,14 @@ import { toHex } from './trees/merkle.ts'
 import { checkRoots, RootChecker, type PoolReader } from './verify.ts'
 
 /** A pool as the recorded Sepolia one: its roots, outbox and the 90-root history reduced to the current root. */
-function recordedPool(over: Partial<{ known: (root: bigint) => boolean; root: string; nextIndex: number }> = {}) {
+function recordedPool(over: Partial<{ known: (root: bigint) => boolean; root: string; nextIndex: number; ledger: number }> = {}) {
   const calls: number[] = []
   const reader: PoolReader = {
     isKnownRoot: async (root, at) => {
       calls.push(at)
       return over.known ? over.known(root) : toHex(root) === SEPOLIA.root
     },
-    outbox: async () => ({ root: BigInt(over.root ?? SEPOLIA.outboxRoot), nextIndex: over.nextIndex ?? SEPOLIA.outboxNextIndex }),
+    outbox: async (at) => ({ root: BigInt(over.root ?? SEPOLIA.outboxRoot), nextIndex: over.nextIndex ?? SEPOLIA.outboxNextIndex, ledger: over.ledger ?? at }),
   }
   return { reader, calls }
 }
@@ -59,10 +59,20 @@ describe('checkRoots', () => {
     assert.equal(check.verified, false)
   })
 
-  it('leaves the result open while the pool has more outbox leaves, keeping the stored one', async () => {
+  it('fails when the pool, read at an ingested ledger, has more outbox leaves (a missing last bridge out)', async () => {
     const store = sepoliaStore()
     store.setVerified('ethereum', true, 1)
-    const check = await checkRoots(store, 'ethereum', new ChainTrees(store, 'ethereum'), recordedPool({ nextIndex: SEPOLIA.outboxNextIndex + 2 }).reader, SEPOLIA.block)
+    const check = await checkRoots(store, 'ethereum', new ChainTrees(store, 'ethereum'), recordedPool({ nextIndex: SEPOLIA.outboxNextIndex + 2 }).reader, SEPOLIA.block, () => 9)
+    assert.equal(check.verified, false)
+    assert.equal(check.outbox.match, false)
+    assert.deepEqual(verifiedColumns(store, 'ethereum'), { verified: 0, verified_at: 9 })
+  })
+
+  it('leaves the result open while the pool, read at a later ledger, has more outbox leaves, keeping the stored one', async () => {
+    const store = sepoliaStore()
+    store.setVerified('ethereum', true, 1)
+    const pool = recordedPool({ nextIndex: SEPOLIA.outboxNextIndex + 2, ledger: SEPOLIA.block + 3 })
+    const check = await checkRoots(store, 'ethereum', new ChainTrees(store, 'ethereum'), pool.reader, SEPOLIA.block)
     assert.equal(check.verified, null)
     assert.equal(check.outbox.match, null)
     assert.deepEqual(verifiedColumns(store, 'ethereum'), { verified: 1, verified_at: 1 })
@@ -77,7 +87,7 @@ describe('RootChecker', () => {
     const { reader, calls } = recordedPool({ known: () => true, nextIndex: -1 })
     reader.outbox = async () => {
       trees.sync()
-      return { root: trees.outbox.root(), nextIndex: trees.outbox.size }
+      return { root: trees.outbox.root(), nextIndex: trees.outbox.size, ledger: 5 }
     }
     const checker = new RootChecker({ store, chain: 'ethereum', trees, reader, at: () => 5, now: () => t })
     await checker.run()
@@ -96,14 +106,25 @@ describe('RootChecker', () => {
     const store = sepoliaStore()
     const reader: PoolReader = {
       isKnownRoot: async () => {
-        throw new Error('rpc down')
+        throw new Error('HTTP request failed. URL: https://eth-sepolia.example/v2/secret-key')
       },
-      outbox: async () => ({ root: 0n, nextIndex: 0 }),
+      outbox: async () => ({ root: 0n, nextIndex: 0, ledger: 0 }),
     }
     const checker = new RootChecker({ store, chain: 'ethereum', trees: new ChainTrees(store, 'ethereum'), reader, at: () => 5 })
     await checker.run()
-    assert.equal(checker.error, 'rpc down')
+    assert.equal(checker.error, 'HTTP request failed. URL: <url>')
     assert.equal(checker.last, null)
     assert.equal(verifiedColumns(store, 'ethereum').verified, null)
+  })
+
+  it('reports a tree failure as a check error, not an ingestion stall', async () => {
+    const store = sepoliaStore()
+    const trees = new ChainTrees(store, 'ethereum')
+    trees.sync = () => {
+      throw new Error('database is locked')
+    }
+    const checker = new RootChecker({ store, chain: 'ethereum', trees, reader: recordedPool().reader, at: () => 5 })
+    await checker.run()
+    assert.equal(checker.error, 'database is locked')
   })
 })
