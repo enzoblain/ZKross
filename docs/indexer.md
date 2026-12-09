@@ -141,8 +141,9 @@ Normalisation:
 Both ingesters follow the same rules:
 
 1. **Sequential.** Each chain has a cursor: the next ledger or block to read.
-   Events are written in chain order, so the database's per-chain sequence
-   number `seq` is chain order too.
+   Events are written in chain order, so the database-wide sequence number
+   `seq` (one counter for both chains, the `events` primary key) is chain
+   order within each chain too.
 2. **Atomic.** A batch of events, the rows derived from them and the new
    cursor are written in one SQLite transaction.
 3. **Idempotent.** Every event has a natural key (chain, ledger or block,
@@ -171,7 +172,9 @@ Two sources, chosen per ledger range:
   paging logic already in `apps/frontend/src/lib/stellar.ts` (a short page is
   not the end: stop when the cursor no longer advances). The RPC paging
   cursor is stored with the ledger cursor so a restart inside the window
-  resumes exactly.
+  resumes exactly. A page can end inside a ledger: `next` then stays at that
+  ledger (re-reading it is idempotent) and `indexedTo` is the ledger before
+  it, so a resume from the data lake never skips the rest of a ledger.
 - **The public Stellar ledger data lake** for ledgers older than the window:
   SDF's ledger close meta for every testnet ledger, published through AWS Open
   Data at
@@ -216,7 +219,11 @@ Stellar ledgers are final once closed: no reorg handling.
   `finalized` block it has read. Each poll re-reads those hashes; from the
   first block whose hash changed, it deletes that block's and later events and
   derived rows and moves the cursor back, in one transaction. Block hashes at
-  or below `finalized` are pruned.
+  or below `finalized` are pruned. Each rollback increments a `reorgs`
+  counter in `/v1/status`; paging by `seq` only moves forward and cannot
+  report deleted rows, so a client that reads incrementally (the refund
+  attester later) must re-read from the start when that counter changes.
+  Today's app re-reads whole lists and is not affected.
 - Transaction details (sender, block time, USDC `Transfer` logs of the pool)
   come from the transaction, its receipt and its block, fetched once per
   transaction and stored, as `eth.txDetails` does today.
@@ -245,7 +252,7 @@ are `0x` hex; amounts and deadline buckets are decimal text (they can exceed
 | `cursors` | `chain`, `next` (next ledger or block to read), `rpc_cursor` (Stellar paging cursor), `verified_at`, `verified` (root check result), `updated_at` | `chain` |
 | `block_hashes` | `chain`, `number`, `hash` (Sepolia blocks above `finalized` only) | (`chain`, `number`) |
 | `transactions` | `chain`, `hash`, `ledger` (ledger or block), `position` (index in the ledger or block), `time` (ms since 1970), `sender`, `usdc` (JSON list of `{from, to, amount}` USDC movements) | (`chain`, `hash`) |
-| `events` | `seq` (integer, per-database order), `chain`, `id` (Stellar RPC event id; Ethereum `block-txIndex-logIndex`), `ledger`, `tx_hash`, `name` (canonical), `data` (JSON of the canonical fields), `raw` (Stellar event XDR, base64; Ethereum log topics and data) | `seq`; unique (`chain`, `id`) |
+| `events` | `seq` (integer, one database-wide counter), `chain`, `id` (Stellar RPC event id; Ethereum `block-txIndex-logIndex`), `ledger`, `tx_hash`, `name` (canonical), `data` (JSON of the canonical fields), `raw` (Stellar event XDR, base64; Ethereum log topics and data) | `seq`; unique (`chain`, `id`) |
 | `notes` | `chain`, `leaf_index`, `commitment`, `encrypted_output`, `gvk_ciphertext`, `seq` | (`chain`, `leaf_index`) |
 | `nullifiers` | `chain`, `nullifier`, `gvk_ciphertext`, `seq` | (`chain`, `nullifier`) |
 | `bridge_outs` | `chain`, `bridge_message`, `outbox_index`, `deadline_bucket`, `refund_commitment`, `refund_ciphertext`, `bridge_ciphertext`, `encrypted_refund`, `encrypted_bridge_message`, `seq` | (`chain`, `bridge_message`); unique (`chain`, `outbox_index`) |
@@ -264,6 +271,10 @@ chain in memory from `notes` and `bridge_outs` (outbox leaves are the pairs
 the same Poseidon2 and tree as the prover (SPP's Merkle tree, depth 20,
 `protocol.levels`), through the `zkross-prover` WebAssembly module the
 frontend tests already load in Node (`apps/frontend/src/lib/zk/poseidon-wasm.test.ts`).
+That module is staged in `apps/frontend/public/zk/` by
+`bash scripts/build/stage-zk.sh`, so the indexer needs that step too (or a
+built prover package, if task 1.4 adds one); it refuses to start, with that
+command in its error, when the module is missing.
 
 ## HTTP API (task 1.4)
 
@@ -277,7 +288,7 @@ once the last item is returned.
 | Route | Answer | Used by |
 | --- | --- | --- |
 | `GET /health` | `{ "ok": true }` while both ingesters ran within the last 2 minutes, else HTTP 503 with the reason | monitoring (task 3.2), `scripts/dev.sh` |
-| `GET /v1/status` | per chain: `indexedTo`, chain head seen, `lag` (ledgers or blocks), `verified` and `verifiedAt`, counts of notes and bridge outs, the source in use (`data-lake`, `rpc`), last error | the app (fallback decision), the Admin view header |
+| `GET /v1/status` | per chain: `indexedTo`, chain head seen, `lag` (ledgers or blocks), `verified` and `verifiedAt`, `reorgs` (Sepolia rollbacks so far), counts of notes and bridge outs, the source in use (`data-lake`, `rpc`), last error | the app (fallback decision), the Admin view header |
 | `GET /v1/:chain/events` | every event: `seq`, `id`, `ledger`, `txHash`, `time`, `name`, `data` | debugging, other clients |
 | `GET /v1/:chain/transactions` | every transaction touching the pool, oldest first: `hash`, `ledger`, `time`, `sender`, `usdc`, and its `events` (as above) | Admin view (`admin-ledger.ts` `loadLedger`, replacing `poolEvents`/`allPoolLogs` and the per-transaction `txDetails` calls) |
 | `GET /v1/:chain/notes` | `index`, `commitment`, `encryptedOutput`, `gvkCiphertext`, `txHash`, `ledger` | recovery (`publishedNotes`), proofs (`noteLeaves`) |
@@ -310,7 +321,9 @@ Task 1.4 records the final shapes here, with one example answer per route.
   them (`recovery.ts`, `bridge-flow.ts`, `balance-flow.ts`) do not change.
 - **Archive plus tail.** The app reads the indexer's lists up to its
   `indexedTo`, then reads the few ledgers or blocks after it from RPC and
-  appends them, removing duplicates by event id. A note that landed seconds
+  appends them, removing duplicates by the keys each list returns: `index`
+  for notes, `outboxIndex` for bridge outs, `hash` for transactions, `id` for
+  events. A note that landed seconds
   ago is therefore found even if the indexer lags a little.
 - **Fallback.** The app uses RPC alone, as today, when the indexer does not
   answer within 5 seconds, answers an error, reports the chain `unverified`, or
@@ -321,10 +334,16 @@ Task 1.4 records the final shapes here, with one example answer per route.
   with a clear message because its leaves are incomplete.
 - **Checks.** Before building a proof, the app checks that the root of the
   leaves it got is a known root of the pool (a new `isKnownRoot` read in
-  `pools.ts`: `is_known_root` on Stellar, `isKnownRoot` on Ethereum); a stale or wrong
-  indexer then costs a retry from RPC, never a failed transaction. Recovery
-  already trusts a note only if it opens its commitment under the user's key;
-  claims already check outbox roots with `isKnownRemoteRoot`.
+  `pools.ts`: `is_known_root` on Stellar, `isKnownRoot` on Ethereum). On
+  Sepolia a stale or wrong indexer then costs a retry from RPC, never a failed
+  transaction. On Stellar past the RPC window there is nothing to retry from:
+  the proof cannot be built until the indexer is fixed, and the app says so
+  instead of retrying RPC. Recovery and the Admin view run the same check on
+  the commitments of the `notes` list they received (rebuilt root must be a
+  known root) and on the `bridge-outs` list (rebuilt outbox root checked like
+  claims), and warn when it fails. Recovery already trusts a note only if it
+  opens its commitment under the user's key; claims already check outbox
+  roots with `isKnownRemoteRoot`.
 - **Admin view.** It shows where its data came from ("indexer, up to ledger
   n" or "RPC, last 7 days only").
 
@@ -359,6 +378,7 @@ reads them):
 | `ZKROSS_INDEXER_DB` | `services/indexer/data/indexer.sqlite` | Database file |
 | `ZKROSS_INDEXER_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | Origins allowed by CORS |
 | `ZKROSS_INDEXER_RATE` | `120` | Requests per minute per IP |
+| `ZKROSS_INDEXER_TRUST_PROXY` | unset | `1` behind Caddy or a tunnel: the client IP for the rate limit is then read from the first `X-Forwarded-For` address, as the relayer's `ZKROSS_RELAYER_TRUST_PROXY` does (Cloudflare Tunnel sets it); unset, the header is ignored |
 | `ZKROSS_STELLAR_ARCHIVE_URL` | the AWS data-lake folder above | Stellar ledger data lake |
 | `SEPOLIA_RPC_URL` | `https://sepolia.gateway.tenderly.co` | Sepolia RPC with full log history (shared with `services/bridge`) |
 | `VITE_INDEXER_URL` | unset (RPC only) | Frontend: the indexer's base URL |
@@ -372,10 +392,12 @@ Nothing in the indexer depends on the user's machine:
 - the database is one file: copy it to the VM, or let the VM rebuild it from
   the chains (the data-lake backfill makes a rebuild independent of the RPC
   window);
+- the prover module must be staged there too (`bash scripts/build/stage-zk.sh`);
 - on the VM it runs under systemd like `zkross-bridge`
   (`scripts/deploy/server-setup.sh` gains a `zkross-indexer` unit), behind the
   same Caddy as the relayer, for example on `/indexer/*` or its own host name,
-  over HTTPS, with `ZKROSS_INDEXER_ORIGINS` set to the site's address. That
+  over HTTPS, with `ZKROSS_INDEXER_ORIGINS` set to the site's address and
+  `ZKROSS_INDEXER_TRUST_PROXY=1`. That
   public API URL is the M3 deliverable.
 
 ### A public URL from the user's machine, only if needed
@@ -395,7 +417,8 @@ on their machine to the internet), a tunnel:
 
 Before exposing it: keep the indexer bound to `127.0.0.1` (only the tunnel
 reaches it), set `ZKROSS_INDEXER_ORIGINS` to the hosted site's address, keep
-the rate limit on, and remember the URL stops working whenever the machine
+the rate limit on with `ZKROSS_INDEXER_TRUST_PROXY=1` (otherwise every
+request arrives from `127.0.0.1` and shares one bucket), and remember the URL stops working whenever the machine
 sleeps. The indexer serves only public chain data and holds no key, which
 limits what exposure risks, but it is still a public endpoint on a personal
 machine: the VM (M3) is the lasting answer.
@@ -409,8 +432,20 @@ machine: the VM (M3) is the lasting answer.
   browser as it does today.
 - It cannot move funds or forge notes: proofs are checked on-chain, recovery
   checks every note against its commitment, and the app checks roots before
-  proving. A lying or broken indexer can only withhold or delay data, which
-  the root check and the RPC fallback detect.
+  proving. A lying or broken indexer can only withhold, alter or delay data.
+- What the checks detect: a missing, extra or changed commitment or bridge
+  message (the rebuilt roots stop matching the chain's), in proofs, recovery
+  and the Admin view.
+- What they do not detect: an encrypted output or encrypted bridge payload
+  that is blanked or altered while its commitment is kept. Recovery then
+  cannot open that note and silently restores a smaller balance, since "not
+  decryptable" looks like "not mine". Likewise the Admin view cannot detect
+  altered Global View Key ciphertexts, transaction details (sender, USDC
+  movements, time) or non-tree events (nullifiers, claims, settlements,
+  root posts, liquidity, admin events) that are dropped. On Sepolia and inside
+  the Stellar RPC window these can be cross-checked against RPC; on Stellar
+  past the window they rest on trusting the indexer the user runs. This is an
+  accepted risk for M1, recorded here for the M2 threat model (task 2.1).
 - It can see which IP addresses read it and when, like any RPC the app uses
   today; it serves the same lists to everyone and has no per-user route.
 - No secrets, no admin routes, no writes over HTTP; CORS limited to the
