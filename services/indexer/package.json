@@ -1,0 +1,22 @@
+{
+  "name": "zkross-indexer",
+  "private": true,
+  "type": "module",
+  "description": "ZKross persistent indexer: stores both pools' event history in SQLite (Stellar ingestion first)",
+  "scripts": {
+    "indexer": "tsx src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test src/*.test.ts src/stellar/*.test.ts"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "^17.4.0",
+    "better-sqlite3": "^12.0.0",
+    "fzstd": "^0.1.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^20.19.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  }
+}

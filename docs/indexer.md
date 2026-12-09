@@ -2,8 +2,14 @@
 
 Design of the persistent indexer of milestone M1 (Instawards Deliverable 1).
 It is the contract for tasks 1.2 to 1.7 of [`roadmap.md`](roadmap.md): they
-implement it and update this document where the code ends up differing. The
-indexer does not exist yet; nothing here describes running code.
+implement it and update this document where the code ends up differing.
+
+**Status.** Task 1.2 is done: `services/indexer/` ingests the Stellar pool's
+events (data lake, then RPC) into SQLite; run it with `npm run indexer`. The
+Sepolia ingester (1.3), the trees, the root check (Ingestion rule 5, which
+needs the trees; `cursors.verified` stays empty until then) and the HTTP API
+(1.4) do not exist yet, so everything about them below is still design. Where the
+Stellar code differs from the text, the text now says so.
 
 ## Why
 
@@ -190,14 +196,22 @@ Two sources, chosen per ledger range:
 
 The first run reads the data lake from the deploy ledger to the RPC window,
 then RPC. About 650,000 ledgers separated the deploy ledger from the RPC
-window on 2026-12-09, at about 40 KB per file: a one-time download of tens of
-gigabytes, streamed and discarded (only the pool's events are kept), run with
-bounded concurrency and resumable from the cursor. Task 1.2 measures it and
-may add a faster first pass that reads only the ledgers a third-party
-explorer lists for the pool, as long as the root check above passes.
+window on 2026-12-09, at 25 to 45 KB per file: a one-time download of tens of
+gigabytes, streamed and discarded (only the pool's events are kept), resumable
+from the cursor. **Measured by task 1.2:** 96 files in flight and batches of
+512 ledgers give about 75 ledgers per second from a home connection, so the
+first catch-up takes about 2.5 hours; no faster first pass was added. Stopping
+the process and starting it again continues from the last batch.
 
-The data-lake decoder and the RPC must give identical rows: task 1.2 tests it
-on a recorded range both sources cover.
+The data-lake decoder and the RPC must give identical rows: both feed the same
+`canonicalize` function, and `datalake-source.test.ts` checks, on a recorded
+ledger both sources cover, that the event ids, transaction positions, close
+times and canonical rows (raw XDR included) are the same. The pool had no event
+inside the RPC window when this was written, so that test uses the USDC
+contract's events in ledger 6159004; a second test decodes a real pool ledger
+(5390848). Event ids are `<toid>-<index>` with the toid of
+`(ledger, transaction apply position, 0)` and the index within the
+operation's events, which matches RPC on every ledger checked.
 
 Transaction details (sender and USDC movements, used by the Admin view) come
 from Horizon (`/transactions/{hash}/operations`), which keeps full testnet
@@ -252,7 +266,7 @@ are `0x` hex; amounts and deadline buckets are decimal text (they can exceed
 | `cursors` | `chain`, `next` (next ledger or block to read), `rpc_cursor` (Stellar paging cursor), `verified_at`, `verified` (root check result), `updated_at` | `chain` |
 | `block_hashes` | `chain`, `number`, `hash` (Sepolia blocks above `finalized` only) | (`chain`, `number`) |
 | `transactions` | `chain`, `hash`, `ledger` (ledger or block), `position` (index in the ledger or block), `time` (ms since 1970), `sender`, `usdc` (JSON list of `{from, to, amount}` USDC movements) | (`chain`, `hash`) |
-| `events` | `seq` (integer, one database-wide counter), `chain`, `id` (Stellar RPC event id; Ethereum `block-txIndex-logIndex`), `ledger`, `tx_hash`, `name` (canonical), `data` (JSON of the canonical fields), `raw` (Stellar event XDR, base64; Ethereum log topics and data) | `seq`; unique (`chain`, `id`) |
+| `events` | `seq` (integer, one database-wide counter), `chain`, `id` (Stellar RPC event id; Ethereum `block-txIndex-logIndex`), `ledger`, `tx_hash`, `name` (canonical), `data` (JSON of the canonical fields), `raw` (Stellar: JSON `{topics, value}` of base64 XDR ScVals; Ethereum log topics and data) | `seq`; unique (`chain`, `id`) |
 | `notes` | `chain`, `leaf_index`, `commitment`, `encrypted_output`, `gvk_ciphertext`, `seq` | (`chain`, `leaf_index`) |
 | `nullifiers` | `chain`, `nullifier`, `gvk_ciphertext`, `seq` | (`chain`, `nullifier`) |
 | `bridge_outs` | `chain`, `bridge_message`, `outbox_index`, `deadline_bucket`, `refund_commitment`, `refund_ciphertext`, `bridge_ciphertext`, `encrypted_refund`, `encrypted_bridge_message`, `seq` | (`chain`, `bridge_message`); unique (`chain`, `outbox_index`) |

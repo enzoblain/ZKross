@@ -21,3 +21,4 @@ cache/
 
 # Browser prover and circuit files, staged by scripts/build/sync-frontend.sh
 /apps/frontend/public/zk/
+/services/indexer/data/

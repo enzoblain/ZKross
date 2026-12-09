@@ -30,11 +30,11 @@ Born at HackMeridian 2026; now in a Stellar Instawards sprint (December 1 to 30,
 
 ## Stack and commands
 
-Repository layout (commit scope = top folder): `spp/` SPP subtree with our circuits and Soroban bridge (Circom, Rust) · `contracts/ethereum/` Foundry pool and verifiers (Solidity) · `prover/` browser prover (Rust → WebAssembly) · `services/bridge/` relayer, root poster, refund attester (TypeScript) · `apps/frontend/` web app (React, Vite) · `scripts/` build, deploy, circuit mutation and end-to-end scripts. Transversal scopes: `docs`, `ci`, `repo`.
+Repository layout (commit scope = top folder): `spp/` SPP subtree with our circuits and Soroban bridge (Circom, Rust) · `contracts/ethereum/` Foundry pool and verifiers (Solidity) · `prover/` browser prover (Rust → WebAssembly) · `services/bridge/` relayer, root poster, refund attester (TypeScript) · `services/indexer/` persistent event indexer (TypeScript, SQLite) · `apps/frontend/` web app (React, Vite) · `scripts/` build, deploy, circuit mutation and end-to-end scripts. Transversal scopes: `docs`, `ci`, `repo`.
 
 - Install: `npm install`; once, the browser prover files: `bash scripts/build/stage-zk.sh`
 - Run: `npm start` (site on :5173, relayer on :8788)
-- Test: `npm test` (frontend), `npm run test:ethereum`, `npm run test:stellar`, `npm test` in `services/bridge`, `node scripts/circuits/mutate.mjs` (circuit mutations)
+- Test: `npm test` (frontend), `npm run test:ethereum`, `npm run test:stellar`, `npm test` in `services/bridge`, `npm run test:indexer`, `node scripts/circuits/mutate.mjs` (circuit mutations)
 
 ## Rules
 
