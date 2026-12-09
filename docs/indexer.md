@@ -4,12 +4,13 @@ Design of the persistent indexer of milestone M1 (Instawards Deliverable 1).
 It is the contract for tasks 1.2 to 1.7 of [`roadmap.md`](roadmap.md): they
 implement it and update this document where the code ends up differing.
 
-**Status.** Tasks 1.2 and 1.3 are done: `services/indexer/` ingests the
+**Status.** Tasks 1.2 to 1.4 are done: `services/indexer/` ingests the
 Stellar pool's events (data lake, then RPC) and the Sepolia pool's logs into
-SQLite; run it with `npm run indexer`. The trees, the root check (Ingestion
-rule 5, which needs the trees; `cursors.verified` stays empty until then) and
-the HTTP API (1.4) do not exist yet, so everything about them below is still
-design. Where the code differs from the text, the text now says so.
+SQLite, rebuilds both trees of each pool, checks them against the pools after
+each catch-up (Ingestion rule 5) and serves the read-only HTTP API below; run
+it with `npm run indexer`. The app does not read it yet (tasks 1.5, 1.6), and
+the local run is documented by task 1.7. Where the code differs from the
+design, the text now says so.
 
 ## Why
 
@@ -164,9 +165,18 @@ Both ingesters follow the same rules:
    root must equal `get_outbox_root` / `getOutboxRoot` whenever the rebuilt
    outbox holds `outbox_next_index` / `outboxNextIndex` leaves (if the chain
    already has more, the check runs again after the next batch; Ethereum is
-   read at the cursor's block). A mismatch means missing or extra events: the
-   ingester logs it, marks the chain `unverified` in `/v1/status`, and keeps
-   serving (the app then falls back, see below).
+   read at the last ingested block, Stellar by simulation at the latest
+   ledger, the only state Soroban serves). A mismatch means missing or extra
+   events: the ingester logs it, writes `verified = 0` in `cursors`, reports
+   `"verified": false` in `/v1/status`, and keeps serving (the app then falls
+   back, see below). A match writes `verified = 1`; both write `verified_at`.
+   **As built (task 1.4):** the check is `verify.ts` (`RootChecker`), run by
+   the ingestion loop after a step that found nothing new. It is skipped when
+   neither root changed since a conclusive check less than 10 minutes old, so
+   an idle chain is re-read every 10 minutes, not every poll. A leaf index
+   missing from the database (a gap) fails the check. A failure to read the
+   pool (RPC down) is logged and shown as `checkError` in `/v1/status`;
+   ingestion goes on and the check runs again after the next catch-up.
 
 ### Stellar (task 1.2)
 
@@ -248,7 +258,7 @@ Stellar ledgers are final once closed: no reorg handling.
   transaction. If none matches, the rollback goes back to just after
   `finalized`, which cannot reorg. Hashes at or below `finalized` are pruned.
   Each rollback increments `reorgs.ethereum` in `meta`, which `/v1/status`
-  will report (task 1.4); paging by `seq` only moves forward and cannot report
+  reports; paging by `seq` only moves forward and cannot report
   deleted rows, so a client that reads incrementally (the refund attester
   later) must re-read from the start when that counter changes. Today's app
   re-reads whole lists and is not affected.
@@ -300,48 +310,166 @@ a new file (or delete the old one) and let it rebuild.
 
 Merkle trees are not stored: at start the indexer rebuilds both trees of each
 chain in memory from `notes` and `bridge_outs` (outbox leaves are the pairs
-`(C, 0)` of `SPEC.md` B6), and appends to them as events arrive. Hashing uses
-the same Poseidon2 and tree as the prover (SPP's Merkle tree, depth 20,
-`protocol.levels`), through the `zkross-prover` WebAssembly module the
-frontend tests already load in Node (`apps/frontend/src/lib/zk/poseidon-wasm.test.ts`).
-That module is staged in `apps/frontend/public/zk/` by
-`bash scripts/build/stage-zk.sh`, so the indexer needs that step too (or a
-built prover package, if task 1.4 adds one); it refuses to start, with that
-command in its error, when the module is missing.
+`(C, 0)` of `SPEC.md` B6), and appends to them as events arrive
+(`trees/chain-trees.ts`; when rows it used were rolled back by a Sepolia reorg,
+it rebuilds that tree from scratch). The tree is SPP's (depth 20,
+`protocol.levels` and `OUTBOX_LEVELS`; `compress` nodes; "XLM" empty leaf),
+kept with every complete node so the root and path of any prefix cost one hash
+per level (`trees/merkle.ts`). Rebuilding a tree of a few thousand leaves takes
+well under a second.
+
+**As built (task 1.4):** hashing is a TypeScript port of SPP's
+`poseidon2_compress` (`trees/poseidon2.ts`, about 0.1 ms per hash), not the
+`zkross-prover` WebAssembly module first planned here. The module exists only
+after `bash scripts/build/stage-zk.sh` (a Rust and wasm-bindgen build), which
+CI does not run, so the tree tests would have been skipped there, and the
+indexer would have needed that build to start. The port reads its round
+constants and zero hashes from
+`contracts/ethereum/test/fixtures/spp/poseidon2_vectors.json`, the vector file
+taken out of SPP's code that the Solidity port is generated from, so no
+constant is copied by hand. `trees/merkle.test.ts` checks it against that
+file's hashes and tree roots and against the outbox roots of the `SPEC.md`
+vectors; `trees/chain-trees.test.ts` checks that the trees rebuilt from the
+Sepolia pool's real events (recorded in `fixtures/sepolia-trees.json` with the
+roots the pool reported at that block) give the pool's on-chain roots.
 
 ## HTTP API (task 1.4)
 
-Read-only JSON over HTTP, `GET` only. `:chain` is `stellar` or `ethereum`.
-Encodings as in the database. Every list is paged by `seq`:
-`?after=<seq>&limit=<n>` (default 500, maximum 1,000), answered as
-`{ "items": [...], "next": <seq or null>, "indexedTo": { "ledger": n, "time": ms } }`,
-where `indexedTo` is the last ledger or block fully ingested; `next` is null
-once the last item is returned.
+Read-only JSON over HTTP, `GET` only (`api.ts`, reads in `queries.ts`).
+`:chain` is `stellar` or `ethereum`. Encodings as in the database: 32-byte
+values are `0x` and 64 lowercase hex digits, byte strings `0x` hex, amounts and
+deadline buckets decimal text, Global View Key ciphertexts
+`{ rx, ry, c1, c2, c3 }` or `null`, times milliseconds since 1970.
+
+Every list is paged by `seq` (the database-wide event counter):
+`?after=<seq>&limit=<n>` (`after` default 0, `limit` 1 to 1,000, default
+500), answered as
+`{ "items": [...], "next": <seq or null>, "indexedTo": { "ledger": n, "time": ms } }`.
+Each item carries its `seq`; `next` is the `seq` to pass as `after` for the
+next page, and null once the last item is returned. `indexedTo.ledger` is the
+last ledger or block fully ingested; `indexedTo.time` is when the indexer
+reached it (not the ledger's close time). Tree and liquidity answers carry the
+same `indexedTo`.
 
 | Route | Answer | Used by |
 | --- | --- | --- |
-| `GET /health` | `{ "ok": true }` while both ingesters ran within the last 2 minutes, else HTTP 503 with the reason | monitoring (task 3.2), `scripts/dev.sh` |
-| `GET /v1/status` | per chain: `indexedTo`, chain head seen, `lag` (ledgers or blocks), `verified` and `verifiedAt`, `reorgs` (Sepolia rollbacks so far), counts of notes and bridge outs, the source in use (`data-lake`, `rpc`), last error | the app (fallback decision), the Admin view header |
-| `GET /v1/:chain/events` | every event: `seq`, `id`, `ledger`, `txHash`, `time`, `name`, `data` | debugging, other clients |
-| `GET /v1/:chain/transactions` | every transaction touching the pool, oldest first: `hash`, `ledger`, `time`, `sender`, `usdc`, and its `events` (as above) | Admin view (`admin-ledger.ts` `loadLedger`, replacing `poolEvents`/`allPoolLogs` and the per-transaction `txDetails` calls) |
-| `GET /v1/:chain/notes` | `index`, `commitment`, `encryptedOutput`, `gvkCiphertext`, `txHash`, `ledger` | recovery (`publishedNotes`), proofs (`noteLeaves`) |
-| `GET /v1/:chain/bridge-outs` | `bridgeMessage`, `outboxIndex`, `deadlineBucket`, `refundCommitment`, `encryptedRefund`, `encryptedBridgeMessage`, `refundCiphertext`, `bridgeCiphertext`, `txHash`, `ledger` | recovery (`publishedBridgeOuts`), proofs (`outboxLeaves`), refund attester later |
-| `GET /v1/:chain/trees/notes?count=<n>` | `{ count, root, leaves }` for the first `count` leaves (default: all) | proofs (`noteLeaves`; the prover takes the whole leaf list today) |
-| `GET /v1/:chain/trees/notes/paths/:index?count=<n>` | `{ index, leaf, root, count, siblings }` (20 siblings, leaf to root) under the first `count` leaves | clients that prove from a path instead of every leaf; the test of task 1.4 |
-| `GET /v1/:chain/trees/outbox?count=<n>` | as for notes, over the outbox tree | claims (`outboxLeaves`, `knownPrefix` in `bridge-flow.ts`) |
+| `GET /health` | `{ "ok": true }` while both ingesters finished a step within the last 2 minutes, else HTTP 503 with the reason | monitoring (task 3.2), `scripts/dev.sh` |
+| `GET /v1/status` | per chain: `indexedTo`, `head` (chain head seen), `lag` (ledgers or blocks), `verified` and `verifiedAt`, `check` (the last root check), `checkError`, `reorgs` (Sepolia rollbacks so far), counts of `notes`, `bridgeOuts` and `events`, `source` (`data-lake` or `rpc`), `stalled`, `lastError` | the app (fallback decision), the Admin view header |
+| `GET /v1/:chain/events` | every event: `seq`, `id`, `ledger`, `txHash`, `time` (null until the transaction's details are stored), `name`, `data` (the canonical fields of "Event kinds", snake case) | debugging, other clients |
+| `GET /v1/:chain/transactions` | every transaction touching the pool, oldest first: `seq` (its first event's), `hash`, `ledger`, `time`, `sender`, `usdc` (`{from, to, amount}` list), and its `events` (as above) | Admin view (`admin-ledger.ts` `loadLedger`, replacing `poolEvents`/`allPoolLogs` and the per-transaction `txDetails` calls) |
+| `GET /v1/:chain/notes` | `seq`, `index`, `commitment`, `encryptedOutput`, `gvkCiphertext`, `txHash`, `ledger` | recovery (`publishedNotes`), proofs (`noteLeaves`) |
+| `GET /v1/:chain/bridge-outs` | `seq`, `bridgeMessage`, `outboxIndex`, `deadlineBucket`, `refundCommitment`, `encryptedRefund`, `encryptedBridgeMessage`, `refundCiphertext`, `bridgeCiphertext`, `txHash`, `ledger` | recovery (`publishedBridgeOuts`), proofs (`outboxLeaves`), refund attester later |
+| `GET /v1/:chain/trees/notes?count=<n>` | `{ count, root, leaves, indexedTo }` for the first `count` leaves (default: all) | proofs (`noteLeaves`; the prover takes the whole leaf list today) |
+| `GET /v1/:chain/trees/notes/paths/:index?count=<n>` | `{ index, leaf, root, count, siblings, indexedTo }` (20 siblings, leaf level first) under the first `count` leaves | clients that prove from a path instead of every leaf |
+| `GET /v1/:chain/trees/outbox?count=<n>` | as for notes, over the outbox tree (`C` at even indexes, `0` after each) | claims (`outboxLeaves`, `knownPrefix` in `bridge-flow.ts`) |
 | `GET /v1/:chain/trees/outbox/paths/:index?count=<n>` | as for notes; `count` is the prefix whose root the other chain knows | claims |
-| `GET /v1/:chain/liquidity` | `{ total }`, the sum of `liquidity_added` amounts | Liquidity page (`liquidityAdded`) |
+| `GET /v1/:chain/liquidity` | `{ total, indexedTo }`, the sum of `liquidity_added` amounts in the pool's token units | Liquidity page (`liquidityAdded`) |
 
-Errors are `{ "error": "<message>" }` with HTTP 400 (bad parameter), 404
-(unknown route or index) or 503 (chain not yet indexed). Live contract state
-(`isSpent`, `isClaimed`, `bridgeStatus`, roots, balances) is **not** served:
-the app keeps reading it from the chain, where it never expires.
+A path is checked by hashing up from the leaf: at height `l`, the node is
+`compress(sibling, node)` when bit `l` of the index is 1, else
+`compress(node, sibling)`; the result must be `root`.
+
+Errors are `{ "error": "<message>" }` with HTTP 400 (bad parameter), 403
+(browser origin not allowed), 404 (unknown route, a leaf index not below
+`count`, or a `count` above the leaves indexed), 405 (not `GET`), 429 (rate
+limit) or 503 (chain not yet indexed, or `/health` failing). Live contract
+state (`isSpent`, `isClaimed`, `bridgeStatus`, roots, balances) is **not**
+served: the app keeps reading it from the chain, where it never expires.
+
+CORS answers only the origins in `ZKROSS_INDEXER_ORIGINS` (a request with
+another `Origin` gets 403; scripts, which send none, are served). Each client
+IP gets `ZKROSS_INDEXER_RATE` requests per minute.
 
 There is deliberately no per-user route (no "notes of key X"): every client
 downloads the same public lists and trial-decrypts them locally, so the
 indexer never learns which notes belong to whom.
 
-Task 1.4 records the final shapes here, with one example answer per route.
+### Example answers
+
+From the Sepolia pool at block 12,304,622 (values shortened with `…`).
+
+`GET /v1/status`:
+
+```json
+{
+  "stellar": {
+    "indexedTo": { "ledger": 6160123, "time": 1765316400000 },
+    "head": 6160124, "lag": 1, "verified": true, "verifiedAt": 1765316401000,
+    "check": {
+      "verified": true, "at": 6160123, "time": 1765316401000,
+      "notes": { "count": 64, "root": "0x…", "known": true, "gap": null },
+      "outbox": { "count": 20, "root": "0x163d…7bcf", "poolCount": 20, "poolRoot": "0x163d…7bcf", "match": true, "gap": null }
+    },
+    "checkError": null, "reorgs": 0, "notes": 64, "bridgeOuts": 10, "events": 180,
+    "source": "rpc", "stalled": false, "lastError": null
+  },
+  "ethereum": { "indexedTo": { "ledger": 12304622, "time": 1765316398000 }, "head": 12304623, "lag": 1, "verified": true, "…": "…" }
+}
+```
+
+`GET /v1/ethereum/notes?limit=1`:
+
+```json
+{
+  "items": [{
+    "seq": 1, "index": 0,
+    "commitment": "0x058d3279eeff9a08194492a8c49c8dd48a3639250888a494e3e5b2ee0ad82240",
+    "encryptedOutput": "0x…", "gvkCiphertext": { "rx": "0x…", "ry": "0x…", "c1": "0x…", "c2": "0x…", "c3": "0x…" },
+    "txHash": "0x…", "ledger": 11994683
+  }],
+  "next": 1,
+  "indexedTo": { "ledger": 12304622, "time": 1765316398000 }
+}
+```
+
+`GET /v1/ethereum/bridge-outs?limit=1`:
+
+```json
+{
+  "items": [{
+    "seq": 7, "bridgeMessage": "0x1fed71498d8997558f56a8b906ffc66a681342181c062060d10c02774801abe6", "outboxIndex": 0,
+    "deadlineBucket": "493000", "refundCommitment": "0x…", "encryptedRefund": "0x…", "encryptedBridgeMessage": "0x…",
+    "refundCiphertext": { "rx": "0x…", "…": "…" }, "bridgeCiphertext": { "rx": "0x…", "…": "…" },
+    "txHash": "0x…", "ledger": 11994990
+  }],
+  "next": 7,
+  "indexedTo": { "ledger": 12304622, "time": 1765316398000 }
+}
+```
+
+`GET /v1/ethereum/events?limit=1` and `GET /v1/ethereum/transactions?limit=1`:
+
+```json
+{ "items": [{ "seq": 1, "id": "11994683-12-80", "ledger": 11994683, "txHash": "0x…", "time": 1765100000000,
+  "name": "new_commitment", "data": { "commitment": "0x058d…2240", "index": 0, "encrypted_output": "0x…", "gvk_ciphertext": { "…": "…" } } }],
+  "next": 1, "indexedTo": { "ledger": 12304622, "time": 1765316398000 } }
+```
+
+```json
+{ "items": [{ "seq": 1, "hash": "0x…", "ledger": 11994683, "time": 1765100000000, "sender": "0x…",
+  "usdc": [{ "from": "0x…", "to": "0x…", "amount": "1000000" }], "events": [{ "seq": 1, "name": "new_commitment", "…": "…" }] }],
+  "next": 1, "indexedTo": { "ledger": 12304622, "time": 1765316398000 } }
+```
+
+`GET /v1/ethereum/trees/notes`:
+
+```json
+{ "count": 108, "root": "0x0f06e5209e96ab45477dc890bce3dbaa7e9c16bfa7952c4d34de246c2d02b263",
+  "leaves": ["0x058d…2240", "0x29a5…a55c", "…"], "indexedTo": { "ledger": 12304622, "time": 1765316398000 } }
+```
+
+`GET /v1/ethereum/trees/outbox/paths/0`:
+
+```json
+{ "index": 0, "leaf": "0x1fed71498d8997558f56a8b906ffc66a681342181c062060d10c02774801abe6",
+  "root": "0x2e23bdb0d404acd3b449a6487215ccaf7e20099292c956973d404ae3dd1f379d", "count": 36,
+  "siblings": ["0x0000…0000", "0x…", "… 20 in all"], "indexedTo": { "ledger": 12304622, "time": 1765316398000 } }
+```
+
+`GET /v1/stellar/liquidity`: `{ "total": "30000000", "indexedTo": { "ledger": 6160123, "time": 1765316400000 } }`
+
+`GET /health`: `{ "ok": true }`, or HTTP 503
+`{ "error": "no ingestion step finished in the last 2 minutes: stellar" }`.
 
 ## How the app uses it, and falls back to RPC (tasks 1.5, 1.6)
 
@@ -401,8 +529,8 @@ Task 1.4 records the final shapes here, with one example answer per route.
   `VITE_INDEXER_URL=http://127.0.0.1:8790`, which `scripts/dev.sh` sets when it
   starts the indexer.
 
-Settings (environment variables, added to `.env.example` by the task that
-reads them):
+Settings (environment variables; the indexer's are all read and listed in
+`.env.example`, `VITE_INDEXER_URL` comes with task 1.5):
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
@@ -413,7 +541,7 @@ reads them):
 | `ZKROSS_INDEXER_RATE` | `120` | Requests per minute per IP |
 | `ZKROSS_INDEXER_TRUST_PROXY` | unset | `1` behind Caddy or a tunnel: the client IP for the rate limit is then read from the first `X-Forwarded-For` address, as the relayer's `ZKROSS_RELAYER_TRUST_PROXY` does (Cloudflare Tunnel sets it); unset, the header is ignored |
 | `ZKROSS_STELLAR_ARCHIVE_URL` | the AWS data-lake folder above | Stellar ledger data lake |
-| `SEPOLIA_RPC_URL` | `https://sepolia.gateway.tenderly.co` | Sepolia RPC with full log history (shared with `services/bridge`); read today by the indexer |
+| `SEPOLIA_RPC_URL` | `https://sepolia.gateway.tenderly.co` | Sepolia RPC with full log history (shared with `services/bridge`), also used for the root check |
 | `VITE_INDEXER_URL` | unset (RPC only) | Frontend: the indexer's base URL |
 
 ### Portable to the VM later (task 3.1)
@@ -425,7 +553,9 @@ Nothing in the indexer depends on the user's machine:
 - the database is one file: copy it to the VM, or let the VM rebuild it from
   the chains (the data-lake backfill makes a rebuild independent of the RPC
   window);
-- the prover module must be staged there too (`bash scripts/build/stage-zk.sh`);
+- the Poseidon2 constants come from the repository
+  (`contracts/ethereum/test/fixtures/spp/poseidon2_vectors.json`): run it from
+  a checkout, as for the other services;
 - on the VM it runs under systemd like `zkross-bridge`
   (`scripts/deploy/server-setup.sh` gains a `zkross-indexer` unit), behind the
   same Caddy as the relayer, for example on `/indexer/*` or its own host name,
