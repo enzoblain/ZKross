@@ -6,12 +6,13 @@
   "scripts": {
     "indexer": "tsx src/main.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/*.test.ts src/stellar/*.test.ts"
+    "test": "node --import tsx --test src/*.test.ts src/stellar/*.test.ts src/ethereum/*.test.ts"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.4.0",
     "better-sqlite3": "^12.0.0",
-    "fzstd": "^0.1.1"
+    "fzstd": "^0.1.1",
+    "viem": "^2.21.0"
   },
   "devDependencies": {
     "@types/better-sqlite3": "^7.6.13",

@@ -4,12 +4,12 @@ Design of the persistent indexer of milestone M1 (Instawards Deliverable 1).
 It is the contract for tasks 1.2 to 1.7 of [`roadmap.md`](roadmap.md): they
 implement it and update this document where the code ends up differing.
 
-**Status.** Task 1.2 is done: `services/indexer/` ingests the Stellar pool's
-events (data lake, then RPC) into SQLite; run it with `npm run indexer`. The
-Sepolia ingester (1.3), the trees, the root check (Ingestion rule 5, which
-needs the trees; `cursors.verified` stays empty until then) and the HTTP API
-(1.4) do not exist yet, so everything about them below is still design. Where the
-Stellar code differs from the text, the text now says so.
+**Status.** Tasks 1.2 and 1.3 are done: `services/indexer/` ingests the
+Stellar pool's events (data lake, then RPC) and the Sepolia pool's logs into
+SQLite; run it with `npm run indexer`. The trees, the root check (Ingestion
+rule 5, which needs the trees; `cursors.verified` stays empty until then) and
+the HTTP API (1.4) do not exist yet, so everything about them below is still
+design. Where the code differs from the text, the text now says so.
 
 ## Why
 
@@ -223,24 +223,43 @@ Stellar ledgers are final once closed: no reorg handling.
 ### Sepolia (task 1.3)
 
 - `eth_getLogs` on the pool address from `deployBlock` (`deployments.json`),
-  in chunks of 50,000 blocks, with the retry on "beyond current head" errors
-  already in `apps/frontend/src/lib/eth.ts` (`getLogsCaughtUp`). RPC URL:
-  `SEPOLIA_RPC_URL` (already used by `services/bridge`), default
-  `https://sepolia.gateway.tenderly.co`, which keeps logs from the deploy
-  block (publicnode prunes them).
+  in chunks of 50,000 blocks, all the pool's logs in one request, decoded with
+  the events of `ShieldedPool.sol` (`ethereum/abi.ts`) into the canonical rows
+  of `ethereum/events.ts`; an unknown topic is stored with its raw payload. A
+  request answered "beyond current head" (a node a block behind) is retried
+  after a pause, and one answered "rate limit" after 1 s doubling to 32 s; any
+  other failure stalls the ingester, which retries the same blocks with the
+  backoff of rule 4. RPC URL: `SEPOLIA_RPC_URL` (already used by
+  `services/bridge`), default `https://sepolia.gateway.tenderly.co`, which
+  keeps logs from the deploy block (publicnode prunes them).
 - The ingester reads up to the head, so the app sees a new note within
-  seconds, and handles reorgs: it keeps the hash of every block above the
-  `finalized` block it has read. Each poll re-reads those hashes; from the
-  first block whose hash changed, it deletes that block's and later events and
-  derived rows and moves the cursor back, in one transaction. Block hashes at
-  or below `finalized` are pruned. Each rollback increments a `reorgs`
-  counter in `/v1/status`; paging by `seq` only moves forward and cannot
-  report deleted rows, so a client that reads incrementally (the refund
-  attester later) must re-read from the start when that counter changes.
-  Today's app re-reads whole lists and is not affected.
-- Transaction details (sender, block time, USDC `Transfer` logs of the pool)
-  come from the transaction, its receipt and its block, fetched once per
-  transaction and stored, as `eth.txDetails` does today.
+  seconds, and handles reorgs. When a batch ends above the `finalized` block,
+  it records the hash of the batch's last block in `block_hashes` (read before
+  and after the logs, so both belong to one chain; a mismatch fails the batch).
+  Because each request may reach another node behind a gateway, the logs of
+  that block must also carry the same block hash (`blockHash` of the log), or
+  the batch fails and is read again.
+  A node that cannot serve a recorded block yet (a gateway a block behind)
+  is not a reorg: the poll fails, nothing is rolled back, and the retry
+  comes after the backoff. Each poll first compares the recorded hashes with
+  the chain's, highest first: at the first one that still matches, everything below it is
+  unchanged, and the blocks above it are rolled back: their events, derived
+  rows, transactions and hashes are deleted and the cursor moves back, in one
+  transaction. If none matches, the rollback goes back to just after
+  `finalized`, which cannot reorg. Hashes at or below `finalized` are pruned.
+  Each rollback increments `reorgs.ethereum` in `meta`, which `/v1/status`
+  will report (task 1.4); paging by `seq` only moves forward and cannot report
+  deleted rows, so a client that reads incrementally (the refund attester
+  later) must re-read from the start when that counter changes. Today's app
+  re-reads whole lists and is not affected.
+- Transaction details (sender, block time, USDC `Transfer` logs of the pool's
+  transaction) come from the transaction, its receipt and its block, fetched
+  once per transaction (three transactions at a time, so at most six requests
+  in flight, to stay under the gateway's rate limit) and stored, as `eth.txDetails` does today.
+- **Measured by task 1.3** against Sepolia through Tenderly: a first catch-up
+  from the deploy block (11,994,639) to the head (about 12.3 million, six
+  chunks of 50,000 blocks) took a few seconds; the pool's last event is in
+  block 12,007,329.
 
 ### Polling
 
@@ -394,7 +413,7 @@ reads them):
 | `ZKROSS_INDEXER_RATE` | `120` | Requests per minute per IP |
 | `ZKROSS_INDEXER_TRUST_PROXY` | unset | `1` behind Caddy or a tunnel: the client IP for the rate limit is then read from the first `X-Forwarded-For` address, as the relayer's `ZKROSS_RELAYER_TRUST_PROXY` does (Cloudflare Tunnel sets it); unset, the header is ignored |
 | `ZKROSS_STELLAR_ARCHIVE_URL` | the AWS data-lake folder above | Stellar ledger data lake |
-| `SEPOLIA_RPC_URL` | `https://sepolia.gateway.tenderly.co` | Sepolia RPC with full log history (shared with `services/bridge`) |
+| `SEPOLIA_RPC_URL` | `https://sepolia.gateway.tenderly.co` | Sepolia RPC with full log history (shared with `services/bridge`); read today by the indexer |
 | `VITE_INDEXER_URL` | unset (RPC only) | Frontend: the indexer's base URL |
 
 ### Portable to the VM later (task 3.1)
