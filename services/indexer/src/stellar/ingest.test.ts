@@ -134,3 +134,18 @@ test('caught up means no movement: the poll waits instead of spinning', async ()
   await catchUp(ingester)
   assert.equal(await ingester.step(), false)
 })
+
+test('nothing past the head: caught up without calling RPC', async () => {
+  const store = new Store(':memory:')
+  const { calls, make } = harness({ head: 5 })
+  const ingester = make(store)
+  assert.equal(await ingester.step(), false)
+  assert.equal(calls.rpc.length + calls.lake.length, 0)
+})
+
+test('the status carries the stored cursor even when the first read fails', async () => {
+  const store = new Store(':memory:')
+  const ingester = harness({ lakeFailures: 1 }).make(store)
+  await assert.rejects(ingester.step())
+  assert.equal(ingester.status.next, DEPLOY)
+})

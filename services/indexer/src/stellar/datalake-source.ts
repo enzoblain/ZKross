@@ -110,10 +110,17 @@ export class DataLakeSource {
     const seqs = Array.from({ length: Math.max(0, end - cursor.next) }, (_, i) => cursor.next + i)
     const decoded = new Array<ReturnType<typeof decodeLedger>>(seqs.length)
     let nextIndex = 0
+    let failed = false
     const worker = async () => {
-      while (nextIndex < seqs.length) {
+      // After the first failure the other workers stop, so a retry does not overlap them.
+      while (nextIndex < seqs.length && !failed) {
         const i = nextIndex++
-        decoded[i] = await this.ledger(seqs[i]!)
+        try {
+          decoded[i] = await this.ledger(seqs[i]!)
+        } catch (error) {
+          failed = true
+          throw error
+        }
       }
     }
     await Promise.all(Array.from({ length: Math.min(concurrency, seqs.length) }, worker))

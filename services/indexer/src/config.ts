@@ -31,13 +31,13 @@ export type Config = {
   pollMs: number
 }
 
-/** Reads the settings; `env` is injectable for tests. */
+/** Reads the settings; `env` is injectable for tests. An empty variable counts as unset (a copied `.env.example`). */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const deployments = JSON.parse(fs.readFileSync(path.join(REPO, 'deployments.json'), 'utf8'))
   const net = deployments.stellarTestnet
-  const archive = env.ZKROSS_STELLAR_ARCHIVE_URL ?? DEFAULT_ARCHIVE_URL
+  const archive = env.ZKROSS_STELLAR_ARCHIVE_URL?.trim() || DEFAULT_ARCHIVE_URL
   return {
-    dbPath: path.resolve(env.ZKROSS_INDEXER_DB ?? path.join(SERVICE_DIR, 'data/indexer.sqlite')),
+    dbPath: path.resolve(env.ZKROSS_INDEXER_DB?.trim() || path.join(SERVICE_DIR, 'data/indexer.sqlite')),
     stellar: {
       passphrase: net.networkPassphrase,
       rpcUrl: net.rpcUrl,

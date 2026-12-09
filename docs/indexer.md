@@ -6,8 +6,9 @@ implement it and update this document where the code ends up differing.
 
 **Status.** Task 1.2 is done: `services/indexer/` ingests the Stellar pool's
 events (data lake, then RPC) into SQLite; run it with `npm run indexer`. The
-Sepolia ingester (1.3), the trees, the root check and the HTTP API (1.4) do
-not exist yet, so everything about them below is still design. Where the
+Sepolia ingester (1.3), the trees, the root check (Ingestion rule 5, which
+needs the trees; `cursors.verified` stays empty until then) and the HTTP API
+(1.4) do not exist yet, so everything about them below is still design. Where the
 Stellar code differs from the text, the text now says so.
 
 ## Why

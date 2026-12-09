@@ -37,6 +37,7 @@ const MAX_BACKOFF_MS = 60_000
 export class StellarIngester {
   readonly status: IngesterStatus = { source: null, next: 0, head: 0, stalled: false, lastError: null }
   private lakeChecked = false
+  private readonly unknownLogged = new Set<string>()
 
   constructor(private readonly o: IngesterOptions) {}
 
@@ -48,7 +49,13 @@ export class StellarIngester {
   async step(): Promise<boolean> {
     const { store, rpc, lake } = this.o
     const cursor = store.cursor(CHAIN, this.o.deployLedger)
+    this.status.next = cursor.next
     const window = await rpc.window()
+    // Nothing newer than the head yet: caught up, and RPC would reject a start past it.
+    if (cursor.next > window.latest) {
+      this.status.head = window.latest
+      return false
+    }
     const lakeUntil = Math.min(window.oldest + this.o.rpcMargin, window.latest + 1)
 
     let batch
@@ -65,10 +72,13 @@ export class StellarIngester {
     }
 
     const events = batch.events.map(canonicalize)
-    const known = new Set(
-      (store.db.prepare('SELECT hash FROM transactions WHERE chain = ?').all(CHAIN) as { hash: string }[]).map((r) => r.hash),
-    )
-    const txs = await this.transactionRows(batch.events, known)
+    for (const e of events) {
+      if (!e.known && !this.unknownLogged.has(e.name)) {
+        this.unknownLogged.add(e.name)
+        this.o.log?.(`stellar: unknown event kind "${e.name}" stored with its raw payload (first seen in ledger ${e.ledger})`)
+      }
+    }
+    const txs = await this.transactionRows(batch.events, this.storedHashes(batch.events.map((e) => e.txHash)))
     store.applyBatch(CHAIN, events, txs, batch.cursor)
 
     this.status.next = batch.cursor.next
@@ -76,6 +86,20 @@ export class StellarIngester {
     const moved = batch.cursor.next !== cursor.next || batch.cursor.rpcCursor !== cursor.rpcCursor
     if (events.length > 0) this.o.log?.(`stellar: ${events.length} events up to ledger ${batch.cursor.next} (${this.status.source})`)
     return moved
+  }
+
+  /** Which of these transaction hashes are already stored. */
+  private storedHashes(hashes: string[]): Set<string> {
+    const found = new Set<string>()
+    const unique = [...new Set(hashes)]
+    for (let i = 0; i < unique.length; i += 500) {
+      const chunk = unique.slice(i, i + 500)
+      const rows = this.o.store.db
+        .prepare(`SELECT hash FROM transactions WHERE chain = ? AND hash IN (${chunk.map(() => '?').join(',')})`)
+        .all(CHAIN, ...chunk) as { hash: string }[]
+      for (const r of rows) found.add(r.hash)
+    }
+    return found
   }
 
   /** Details of each new transaction, fetched once and stored with the batch. */
@@ -96,7 +120,19 @@ export class StellarIngester {
 
   /** Runs until `signal` aborts: catch up, then poll; retry failures with backoff (1 s doubling to 60 s). */
   async run(signal: AbortSignal, pollMs: number) {
-    const sleep = this.o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+    // The default sleep ends as soon as the signal aborts, so Ctrl+C is not held up by a backoff.
+    const sleep =
+      this.o.sleep ??
+      ((ms: number) =>
+        new Promise<void>((resolve) => {
+          const timer = setTimeout(done, ms)
+          function done() {
+            clearTimeout(timer)
+            signal.removeEventListener('abort', done)
+            resolve()
+          }
+          signal.addEventListener('abort', done)
+        }))
     let failures = 0
     while (!signal.aborted) {
       try {
