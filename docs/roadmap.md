@@ -12,7 +12,7 @@ States: ⬜ to do, 🔄 in progress, ✅ done, ✂️ cut.
 | # | Milestone | Feature branch | Done when | Status |
 |---|-----------|----------------|-----------|--------|
 | M0 | Repository set up for agents | — | `chore/repo-setup` merged, `ci` required on `main` | ✅ |
-| M1 | Persistent indexer and full-history recovery (Deliverable 1) | `feature/indexer` | The app recovers a private balance and the Admin view shows transfers older than 7 days, from the indexer | ⬜ |
+| M1 | Persistent indexer and full-history recovery (Deliverable 1) | `feature/indexer` | The app recovers a private balance and the Admin view shows transfers older than 7 days, from the indexer, which runs on the user's machine for now; the public API URL required by the statement of work moves to M3 | ⬜ |
 | M2 | Security hardening (Deliverable 2) | `feature/hardening` | Threat model, adversarial and mutation tests in CI, resource-cost table and fixes merged; hardening report in `docs/security/` | ⬜ |
 | M3 | Public testnet beta (Deliverable 3a) | `feature/public-beta` | Public beta URL live with monitoring; two-way transfers made on it, hashes recorded | ⬜ |
 | M4 | "Groth16 on Soroban" reference (Deliverable 3b) | `feature/groth16-reference` | Standalone example and tutorial pass their own CI and are published | ⬜ |
@@ -24,17 +24,21 @@ States: ⬜ to do, 🔄 in progress, ✅ done, ✂️ cut.
 | 0.1 | Agent rules, hooks, CI with secret scan, roadmap | repo | — | `chore/repo-setup` | `CLAUDE.md`, `docs/agents/`, `.githooks/`, `.github/workflows/ci.yml`, `.gitleaks.toml`, `.gitleaksignore`, `docs/roadmap.md` | PR merged with `ci` green (#1) | ✅ |
 
 ## M1 — Persistent indexer (`feature/indexer`)
+
+Feature branch: `feature/indexer`
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
-| 1.1 | Indexer design: storage schema, API shape, hosting (hard) | docs | 0.1 | `docs/indexer-design` | `docs/indexer.md` | Doc lists every event kind of both pools, the tables, the HTTP routes and how the app falls back to RPC | ⬜ |
+| 1.1 | Indexer design: storage schema, API shape, hosting (hard) | docs | 0.1 | `docs/indexer-design` | `docs/indexer.md` | Doc lists every event kind of both pools, the tables, the HTTP routes and how the app falls back to RPC; it also says where the indexer runs (the user's machine for now, as a long-running local process started by a documented command), how it stays portable to the VM later, and how a public URL could be exposed if needed (a tunnel, set up only with the user's go-ahead) | ⬜ |
 | 1.2 | Stellar ingestion: pool events from the first ledger, cursor pagination, retries, restart from the last cursor | services | 1.1 | `feat/indexer-stellar` | `services/indexer/` | Test on recorded RPC pages (short pages, retries) passes; a run against testnet stores every event since deployment | ⬜ |
 | 1.3 | Sepolia ingestion: pool logs from the deploy block, finality handling, backfill | services | 1.1 | `feat/indexer-sepolia` | `services/indexer/` | Test on recorded logs passes; a run against Sepolia stores every event since deployment | ⬜ |
 | 1.4 | Outbox trees and HTTP API: events, Merkle paths, encrypted notes (hard) | services | 1.2, 1.3 | `feat/indexer-api` | `services/indexer/` | Merkle paths from the API match the on-chain roots in a test; `GET` routes documented in `docs/indexer.md` | ⬜ |
 | 1.5 | "Recover from chain" reads the indexer, RPC fallback | apps | 1.4 | `feat/indexer-recovery` | `apps/frontend/src/` | Vitest covers indexer and fallback paths; clearing site data and recovering restores the full balance on testnet | ⬜ |
 | 1.6 | Admin view reads the indexer for both chains | apps | 1.4 | `feat/indexer-admin` | `apps/frontend/src/` | Admin view lists transfers older than 7 days, with their bridge links | ⬜ |
-| 1.7 | Indexer deployed on the VM with the bridge service, public API URL | services | 1.4 | `feat/indexer-deploy` | `scripts/deploy/`, `.github/workflows/deploy-service.yml` | Public endpoint returns ZKross events older than 7 days | ⬜ |
+| 1.7 | Indexer running on the user's machine with the app pointed at it | services | 1.4 | `feat/indexer-deploy` | `scripts/`, `services/indexer/`, `docs/indexer.md` | One documented command starts the indexer locally, it resumes after a restart, and the app's recovery and Admin view read from it | ⬜ |
 
 ## M2 — Security hardening (`feature/hardening`)
+
+Feature branch: `feature/hardening`
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
 | 2.1 | Threat model: relayer, root poster, refund attester, auditor key, user flows (hard) | docs | 0.1 | `docs/hardening-threat-model` | `docs/security/threat-model.md` | Every actor, asset and trust assumption listed, each threat mapped to a test or an accepted risk | ⬜ |
@@ -46,15 +50,19 @@ States: ⬜ to do, 🔄 in progress, ✅ done, ✂️ cut.
 | 2.7 | Hardening report | docs | 2.6 | `docs/hardening-report` | `docs/security/report.md` | Report links threat model, tests, CI run, cost table and fix commits | ⬜ |
 
 ## M3 — Public testnet beta (`feature/public-beta`)
+
+Feature branch: `feature/public-beta`
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
-| 3.1 | Site on Cloudflare Pages and services on the VM from `main` | repo | 1.7 | `ci/public-beta-deploy` | `.github/workflows/`, `scripts/deploy/` | Push to `main` deploys both; beta URL in the README | ⬜ |
+| 3.1 | Site on Cloudflare Pages and services on the VM from `main`, with the indexer's public API URL | repo | 1.7 | `ci/public-beta-deploy` | `.github/workflows/`, `scripts/deploy/` | Push to `main` deploys both; beta URL in the README | ⬜ |
 | 3.2 | Monitoring and uptime checks for relayer, root poster, refund attester, indexer | services | 3.1 | `feat/public-beta-monitoring` | `services/`, `docs/operations.md` | A health route per service and an uptime check alerting the operator | ⬜ |
 | 3.3 | User guide | docs | 3.1 | `docs/public-beta-guide` | `docs/user-guide.md` | Guide covers wallets, faucet, trustline, bridge, recovery, with screenshots | ⬜ |
 | 3.4 | Two-way transfers on the beta, hashes recorded | scripts | 3.2 | `test/public-beta-e2e` | `scripts/e2e/`, `docs/reports/` | Stellar → Sepolia and back done on the beta; transaction hashes listed | ⬜ |
 | 3.5 | Demo video (recorded by the user) | docs | 3.4 | — | — | Video link in the README | ⬜ |
 
 ## M4 — "Groth16 on Soroban" reference (`feature/groth16-reference`)
+
+Feature branch: `feature/groth16-reference`
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
 | 4.1 | Minimal example: Circom circuit → browser Groth16 proof → Soroban verifier (`g1_msm`) → Freighter signing → Stellar CLI deploy (hard) | examples | 2.5 | `feat/groth16-reference-example` | `examples/groth16-soroban/` | `examples/groth16-soroban` builds, proves and verifies on testnet from its README | ⬜ |
@@ -62,6 +70,8 @@ States: ⬜ to do, 🔄 in progress, ✅ done, ✂️ cut.
 | 4.3 | Publish as its own repository (with the user's go-ahead) | examples | 4.2 | — | — | Public repository linked from the README | ⬜ |
 
 ## M5 — Completion report (`feature/sprint-report`)
+
+Feature branch: `feature/sprint-report`
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
 | 5.1 | Completion report with every evidence link of the statement of work | docs | M1, M2 | `docs/sprint-report` | `docs/reports/instawards-2026-12.md` | Each deliverable has its links (PRs, CI runs, URLs, hashes, video) | ⬜ |
