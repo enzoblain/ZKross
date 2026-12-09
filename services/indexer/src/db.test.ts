@@ -27,8 +27,8 @@ test('seq follows the order events were written', () => {
 
 test('a failing batch writes nothing, cursor included', () => {
   const store = new Store(':memory:')
-  const bad = { ...canonicalize(newCommitment(2, 1)), data: { ...canonicalize(newCommitment(2, 1)).data, index: undefined } }
-  // `notes.leaf_index` is NOT NULL, so deriving the second event throws.
+  // A BigInt cannot be serialised, so storing the second event throws after the first was written.
+  const bad = { ...canonicalize(newCommitment(2, 1)), data: { oops: 1n } }
   assert.throws(() => store.applyBatch('stellar', [canonicalize(newCommitment(1, 0)), bad], [], cursor(50)))
   assert.equal((store.db.prepare('SELECT count(*) c FROM events').get() as { c: number }).c, 0)
   assert.equal(store.cursor('stellar', 7).next, 7)
