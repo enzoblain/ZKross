@@ -24,7 +24,7 @@ Read when your task touches circuits, contracts on either chain, the prover, the
 - The circuit's `nonce` input is the external-data hash, with no used-nonce set.
 - Bridge message `C`, claim nullifier, refund note, deadline bucket, encodings and decimal conversion: exactly as in `SPEC.md`. The claim nullifier is never a hash of `C`.
 - Liquidity is an unowned balance inside each pool, seeded and rebalanced by the operator.
-- Accepted testnet trust: operator-run root poster and refund attester, a single relayer, a single admin key.
+- Accepted testnet trust: operator-run root poster and refund attester (both trusted with funds: a fake root or a false "not claimed" attestation loses funds), a single relayer, a single admin key, a single Global View Key, a single-party trusted setup. The full list of trust assumptions and accepted risks is in [`docs/security/threat-model.md`](../security/threat-model.md).
 
 ## Gotchas
 

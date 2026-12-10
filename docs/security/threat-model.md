@@ -99,7 +99,8 @@ Trust boundaries, from the contracts' point of view:
 | AS-9 | Attester secp256k1 key | Refund attester service (`ZKROSS_ATTESTER_KEY`) | Forged settlements: double value or lost refunds |
 | AS-10 | Root poster keys | Stellar CLI identity `zkross-poster`, `SEPOLIA_POSTER_KEY` | Forged remote roots: unlimited claims |
 | AS-11 | Relayer keys and their gas balance | `STELLAR_RELAYER_SECRET`, `SEPOLIA_RELAYER_KEY` | Relayer stops; its testnet gas is spent |
-| AS-12 | Pool admin keys | Deployer identities on both chains | Deposits paused; liquidity added; admin transferred |
+| AS-12 | Pool admin keys | Stellar CLI identity `zkross-deployer` (pool admin and admin of both ASP trees, `scripts/testnet/deploy-stellar.sh`); the Sepolia deployer key | Deposits paused; liquidity added; admin transferred; ASP trees swapped (inert under the open policy, TA-12). The services also load `zkross-deployer` for every Stellar read (`services/bridge/src/lib/stellar.ts`, `view`), so the admin key sits on the service host (F-11) |
+| AS-17 | Attester's Stellar submission key | Stellar CLI identity `zkross-attester` | Settlements on Stellar stop until another account submits them; settlement is permissionless (P-10), so no other power |
 | AS-13 | Groth16 proving keys and the setup's toxic waste | Single-party setup (`spp/deployments/testnet/circuit_keys`) | Whoever kept the toxic waste can forge any proof |
 | AS-14 | Verification keys and verifier contracts | Built into the verifier contracts, immutable | A wrong key accepts forged proofs or rejects all proofs |
 | AS-15 | Service availability | Relayer, root poster, refund attester, indexer | Bridges stall; refunds wait; recovery falls back to RPC |
@@ -117,7 +118,8 @@ Trust boundaries, from the contracts' point of view:
 | AC-6 | Root poster | Posts any root to either pool's remote-root set | **Fully trusted** for solvency (TA-3) |
 | AC-7 | Refund attester | Signs "claimed" or "not claimed" for any `C`; holds the GVK private key | **Fully trusted** for settlement (TA-4) |
 | AC-8 | Auditor | Holds the GVK private key; decrypts every note, input and bridge message | Trusted with privacy (TA-5) |
-| AC-9 | Pool admin | Pauses deposits, adds liquidity, transfers admin, calls `init_bridge` once (Stellar) | Trusted for liveness; cannot move pool funds out |
+| AC-9 | Pool admin | Pauses deposits, adds liquidity, transfers admin, calls `init_bridge` once (Stellar), and on Stellar points the pool at another ASP membership or non-membership tree (`update_asp_membership`, `update_asp_non_membership`, only trees running the Wasm hash fixed at construction) | Trusted for liveness; cannot move pool funds out |
+| AC-16 | ASP tree admin (Stellar) | Adds or removes leaves of the ASP membership and non-membership trees the pool points at; today the same identity as the pool admin (`zkross-deployer`) | No power while the pool's `policy_flags` are 0 (TA-12) |
 | AC-10 | Setup runner | Ran the single-party Groth16 setup | **Fully trusted** for soundness (TA-1) |
 | AC-11 | Indexer operator | Serves history and Merkle paths; sees client IPs and requested ranges | Untrusted for correctness, trusted with metadata |
 | AC-12 | RPC providers (Stellar RPC, Tenderly gateway) | Answer the services' and the app's reads; can censor submissions | Trusted by the root poster and the attester for the values they read (TA-6) |
@@ -142,6 +144,7 @@ accepted for the sprint and listed again in [Accepted risks](#6-accepted-risks).
 | TA-8 | **testnet** The site's JavaScript is the repository's code, built by CI, served unmodified. | A modified site steals note keys at the next signature. |
 | TA-9 | Users keep their wallet, the signature of the note-key message and their browser free of malware. | The user's notes are stolen. |
 | TA-10 | **testnet** One relayer, one root poster, one attester, one admin per chain, all run by the operator. | Each is a single point of failure for liveness; see TA-3 and TA-4 for safety. |
+| TA-12 | The Stellar pool runs SPP's open policy: `policy_flags = 0`, set at construction with no setter (`deploy-stellar.sh` passes `--policy_flags 0`). Under it `transact` neither reads the ASP trees nor passes their roots to the verifier, and the bridge functions never use them; the ASP trees exist only because SPP's constructor requires them. The Ethereum pool has no ASP code at all ("open policy only" decision, `ShieldedPool.sol` header). | If the flags were not 0, the ASP tree admin could block any user's transfers and withdrawals by changing tree contents, and an ASP tree swap (`update_asp_*`) would change who may spend. |
 | TA-11 | USDC behaves as a standard token: no transfer hooks, no fee on transfer, no rebasing (Circle's SAC on Stellar, Circle's ERC-20 on Sepolia). | Accounting by token balance (SPEC.md B14) breaks. |
 
 **Correction to earlier docs.** The README used to say the root poster and the
@@ -167,7 +170,8 @@ How tests are named:
   Example: `adv_second_claim_with_new_outputs_is_refused` is
   `test_advSecondClaimWithNewOutputsIsRefused` on Ethereum.
 - **New mutations (2.4)** continue the IDs of `scripts/circuits/mutations.json`
-  (`O28`…, `I20`…, and `G1`… for SPP's GVK template, which both bridge circuits use), each with the test
+  (`O28`…, `I20`…, `G1`… for SPP's GVK template and `M1` for SPP's
+  `MerkleProof` template, which the bridge circuits use), each with the test
   in `spp/circuits/src/test/prove_bridge.rs` that must kill it.
 - **Service and app tests (2.6)** go next to the code they test, named as given.
 
@@ -175,16 +179,16 @@ How tests are named:
 
 | ID | Threat | Sev. | Control | Verified by |
 | --- | --- | --- | --- | --- |
-| C-1 | A proof spends a note that is not in the tree, not owned by the prover, or under a forged nullifier. | Critical | SPP's transaction core inside `BridgeOut` | Existing mutations O21, O22, O23, O26 |
+| C-1 | A proof spends a note that is not in the tree, not owned by the prover, or under a forged nullifier, or spends one note twice under two nullifiers through an aliased path index. | Critical | SPP's transaction core inside `BridgeOut`; SPP's `MerkleProof` decomposes each path index into 20 bits, so a note has one path index and one nullifier | Existing mutations O21, O22, O23, O26. New **M1** (in `merkleProof.circom`, `indexBits.in <== pathIndices;` → `indexBits.in <-- pathIndices % 2**20;`), test `bridge_out_rejects_a_path_index_of_two_to_the_20` (the exploit witness spends a real note with path index `i + 2^20`, which gives a second nullifier for the same note) |
 | C-2 | `bridge_out` moves more value into `C` or the refund note than it spends (inflation), or a change note overflows. | Critical | Value balance with `publicAmount = -(amount × scale)`, 64-bit `amount`, 248-bit outputs | Existing mutations O1, O3, O5, O7, O8, O25, O27 |
 | C-3 | `bridge_in` creates notes worth more than `C`. | Critical | `sumOuts === amount × scale`, 248-bit outputs | Existing mutations I1, I4, I10, I11 |
-| C-4 | The scale signal used for the value is not the public `scale`, so a prover multiplies by 10 on Ethereum (×10 mint) or by 1 on Stellar. | Critical | `bridged.scale <== scale` in both circuits | New mutations **O28** (`bridged.scale <== scale;` → `bridged.scale <-- 10;` in `BridgeOut`), test `bridge_out_value_uses_the_public_scale`; **I20** (same in `BridgeIn`), test `bridge_in_value_uses_the_public_scale` |
+| C-4 | The scale used for the value is not the public `scale`. Two directions mint ×10: a Stellar `bridge_out` that uses scale 1 burns `amount` stroops for a `C` worth `amount` micro-USDC, and an Ethereum `bridge_in` that uses scale 10 creates notes worth ten times `C`. The other two directions only hurt the prover. | Critical | `bridged.scale <== scale` in both circuits | New mutations **O28** (`bridged.scale <== scale;` → `bridged.scale <-- 1;` in `BridgeOut`), test `bridge_out_value_uses_the_public_scale` with the exploit witness (public scale 10, value computed with 1); **I20** (`bridged.scale <== scale;` → `bridged.scale <-- 10;` in `BridgeIn`), test `bridge_in_value_uses_the_public_scale` with the exploit witness (public scale 1, notes worth `amount × 10`) |
 | C-5 | `C` is not bound to its source chain, asset or deadline, so a message is claimed on a pool it was not sent from, for another asset, or after its real deadline. | Critical | `C`'s fields wired from public inputs (SPEC.md B3) | Existing O6, I5, I6. New **O29** (`msg.srcChain <== srcChain;` → `<-- srcChain + 1`), test `bridge_out_rejects_a_wrong_source_chain`; **O30** (`msg.assetId`), test `bridge_out_rejects_a_wrong_asset_id`; **O31** (`msg.deadlineBucket`), test `bridge_out_rejects_a_different_deadline`; **I21** (`msg.srcChain` in `BridgeIn`), test `bridge_in_rejects_a_message_from_another_source_chain`; **I22** (`msg.assetId` in `BridgeIn`), test `bridge_in_rejects_a_wrong_asset_id` |
-| C-6 | `bridge_in` proves membership of a leaf that is not the `C` it rebuilds (another user's `C`, a `0` padding leaf), or uses an aliased path index. | Critical | `tree.leaf <== msg.out`; SPP's `MerkleProof` decomposes the path index into `levels` bits | Existing I3. New **I23** (`tree.leaf <== msg.out;` → `tree.leaf <-- msg.out + 1;`), test `bridge_in_rejects_a_leaf_that_is_not_c`; **I24** (`tree.pathIndices <== pathIndices;` → `<-- pathIndices + 2**20`), test `bridge_in_rejects_a_path_index_of_two_to_the_20` |
-| C-7 | The claim nullifier is not derived from the `claim_secret` inside `C`, so one `C` can be claimed twice under two nullifiers. | Critical | Same `claimSecret` signal in `msg` and `claim`, second input fixed to 0 | Existing I7. New **I25** (`claim.inputs[0] <== claimSecret;` → `<-- claimSecret + 1`), test `bridge_in_claim_nullifier_uses_the_secret_inside_c`; **I26** (`claim.inputs[1] <== 0;` → `<-- 1`), test `bridge_in_claim_nullifier_matches_spec_vector` |
+| C-6 | `bridge_in` proves membership of a leaf that is not the `C` it rebuilds (another user's `C`, a `0` padding leaf). | Critical | `tree.leaf <== msg.out` | Existing I3. New **I23** (`tree.leaf <== msg.out;` → `tree.leaf <-- msg.out + 1;`), test `bridge_in_rejects_a_leaf_that_is_not_c`. The path index of `bridge_in` is a private input used only by `MerkleProof`, so a mutation of its wiring changes no constraint and is not listed; aliasing there cannot create a second claim nullifier, which depends on `claim_secret` only |
+| C-7 | The claim nullifier is not derived from the `claim_secret` inside `C`, so one `C` can be claimed twice under two nullifiers. | Critical | Same `claimSecret` signal in `msg` and `claim`, second input fixed to 0 | Existing I7. New **I24** (`claim.inputs[0] <== claimSecret;` → `<-- claimSecret + 1`), test `bridge_in_claim_nullifier_uses_the_secret_inside_c`; **I25** (`claim.inputs[1] <== 0;` → `<-- 1`), test `bridge_in_claim_nullifier_matches_spec_vector` |
 | C-8 | `C` names a recipient other than the one encrypted to the GVK, or the refund note belongs to a key the GVK does not see: the auditor's view and the attester's rebuild of `C` diverge from the chain. | High | `msg.recipientPk`, `refund.inputs[1..2]` and the GVK inputs share signals | Existing O17, O18, O19. New **O32** (`msg.recipientPk <== recipientPk;` → `<-- recipientPk + 1`), test `bridge_out_c_carries_the_encrypted_recipient`; **O33** (`msg.claimSecret <== claimSecret;` → `<-- claimSecret + 1`), test `bridge_out_c_carries_the_encrypted_claim_secret`; **O34** (`refund.inputs[1] <== refundPk;` → `<-- refundPk + 1`), test `bridge_out_refund_note_belongs_to_the_encrypted_key`; **O35** (`gvk.outPubkey[nOuts] <== refundPk;` → `<-- refundPk + 1`), same test |
-| C-9 | Notes are encrypted to a key other than the public `D` (GVK evasion), or `D` is a low-order point that makes every ciphertext decryptable by anyone. | High | `gvk.D <== D` in both circuits; SPP's low-order and degenerate-secret guards in `globalViewKey.circom`; pools validate `D` at construction | Existing O9–O20, I12–I19, `transact_never_accepts_caller_supplied_admin_view_key`. New **O36** (`gvk.D[0] <== D[0];` → `<-- D[0] + 1` in `BridgeOut`), test `bridge_out_encrypts_to_the_public_view_key`; **I27** (same in `BridgeIn`), test `bridge_in_encrypts_to_the_public_view_key`; **G1** (`lowOrderCheck.out === 0;` deleted in `globalViewKey.circom`), test `gvk_rejects_a_low_order_view_key`; **G2** (`sCheck.out === 0;` deleted), test `gvk_rejects_a_degenerate_shared_secret` |
-| C-10 | `extDataHash` or `nonce` is a public input no constraint uses, so a relayer swaps the delivery payloads under a valid proof (the recipient never finds the notes). | Medium | SPP's `extDataHash` square in the transaction core; `extDataSquare` in `BridgeIn`; `nonce` feeds the GVK encryption | Existing O20, I19. New **O37** (`core.extDataHash <== extDataHash;` → `<-- 0`), test `bridge_out_binds_the_ext_data_hash`; **I28** (`signal extDataSquare <== extDataHash * extDataHash;` deleted), test `bridge_in_binds_the_ext_data_hash` (checks the R1CS has a constraint on the signal) |
+| C-9 | Notes are encrypted to a key other than the public `D` (GVK evasion), or `D` is a low-order point that makes every ciphertext decryptable by anyone. | High | `gvk.D <== D` in both circuits; SPP's low-order and degenerate-secret guards in `globalViewKey.circom`; pools validate `D` at construction | Existing O9–O20, I12–I19, `transact_never_accepts_caller_supplied_admin_view_key`. New **O36** (`gvk.D[0] <== D[0];` → `<-- D[0] + 1` in `BridgeOut`), test `bridge_out_encrypts_to_the_public_view_key`; **I26** (same in `BridgeIn`), test `bridge_in_encrypts_to_the_public_view_key`; **G1** (`lowOrderCheck.out === 0;` deleted in `globalViewKey.circom`), test `gvk_rejects_a_low_order_view_key`; **G2** (`sCheck.out === 0;` deleted), test `gvk_rejects_a_degenerate_shared_secret` |
+| C-10 | `extDataHash` or `nonce` is a public input no constraint uses, so a relayer swaps the delivery payloads under a valid proof (the recipient never finds the notes). | Medium | SPP's `extDataHash` square in the transaction core; `extDataSquare` in `BridgeIn`; `nonce` feeds the GVK encryption | Existing O20, I19. New **O37** (`core.extDataHash <== extDataHash;` → `<-- 0`), test `bridge_out_binds_the_ext_data_hash`; **I27** (`signal extDataSquare <== extDataHash * extDataHash;` deleted), test `bridge_in_binds_the_ext_data_hash` (checks the R1CS has a constraint on the signal) |
 | C-11 | The verification keys in the verifier contracts are not those of the committed circuits. | Critical | Keys generated once and committed | New **[S]** `adv_bridge_verifiers_embed_the_committed_keys`; **[E]** `test_advVerifierConstantsMatchTheCommittedKeys` (each Solidity verifier's constants against `spp/deployments/testnet/circuit_keys/*_vk.json`) |
 | C-12 | Toxic waste of the single-party setup kept. | Critical | None on testnet | Accepted risk AR-1 |
 
@@ -201,8 +205,8 @@ How tests are named:
 | P-7 | Field-size inputs: a caller value ≥ r aliases another value in the verifier (double spend through `n + r`), or a `u64` deadline overflows. | Critical | Every caller-supplied field checked `< r`; checked multiplication on Stellar | Existing `bridge_out_rejects_non_canonical_values_and_wrong_counts`, `bridge_in_rejects_changed_ext_data_and_bad_values`, `test_bridgeOutRejectsNonCanonicalValues`. New **[S+E]** `adv_bridge_out_refuses_r_in_every_field`, `adv_bridge_in_refuses_r_in_every_field`, `adv_bridge_out_accepts_r_minus_one_in_every_field` (reaches the verifier), `adv_max_deadline_bucket_does_not_overflow` |
 | P-8 | GVK mismatch: a proof whose notes are encrypted to another key is accepted because the caller supplied `D`. | High | `D` from storage in every function | Existing `bridge_out_supplies_d_scale_asset_and_chain_ids`, `bridge_in_supplies_d_scale_asset_and_chain_ids`, `transact_never_accepts_caller_supplied_admin_view_key`. New **[S+E]** with the real verifier and a real proof made for another `D`: `adv_bridge_out_refuses_a_proof_for_another_view_key`, `adv_bridge_in_refuses_a_proof_for_another_view_key` |
 | P-9 | Malformed proofs: points off the curve or not in the subgroup, zero points, a proof of another circuit, a real proof with one public signal changed. | Critical | SPP's Groth16 verifier, snarkjs verifier | Existing `transact_refuses_a_proof_with_empty_points_before_the_pool_runs`, `test_transactRefusesAProofWithZeroedPoints`, `bridge_calls_fit_soroban_limits_with_a_real_pairing_check`. New **[S+E]**, real verifier: `adv_bridge_out_refuses_points_off_the_curve`, `adv_bridge_in_refuses_a_transact_proof`, `adv_bridge_out_refuses_a_bridge_in_proof`, `adv_bridge_in_refuses_a_real_proof_with_one_signal_changed` |
-| P-10 | Missing authorisation: someone other than the poster posts roots, other than the admin adds liquidity or calls `init_bridge`, or a new privileged function appears unreviewed. | Critical | `require_auth` / `onlyRootPoster` / `onlyAdmin` | Existing `post_remote_root_requires_the_root_poster`, `add_liquidity_requires_the_admin`, `init_bridge_requires_the_admin`, `init_bridge_runs_only_once` (and Ethereum twins). New **[S]** `adv_bridge_out_requires_the_sender_auth`, `adv_bridge_in_requires_the_sender_auth`; **[S+E]** `adv_settlement_needs_only_a_valid_attestation` (any caller); `adv_interface_is_the_reviewed_list` (the exported functions, or selectors, equal a list in the test, so a new function fails the test until reviewed) |
-| P-11 | Admin abuse: the admin moves pool funds out, replaces a verifier, the root poster, the attester or `D`, or upgrades the code. | Critical | No such function: configuration immutable (Ethereum constructor, Stellar `init_bridge` once); no upgrade entry point | `adv_interface_is_the_reviewed_list` (P-10); existing `init_bridge_runs_only_once` |
+| P-10 | Missing authorisation: someone other than the poster posts roots, other than the admin adds liquidity, calls `init_bridge` or swaps an ASP tree, or a new privileged function appears unreviewed. | Critical | `require_auth` / `onlyRootPoster` / `onlyAdmin` | Existing `post_remote_root_requires_the_root_poster`, `add_liquidity_requires_the_admin`, `init_bridge_requires_the_admin`, `init_bridge_runs_only_once`, `pool_gvk_update_asp_membership_requires_admin`, `pool_gvk_update_asp_non_membership_requires_admin`, `update_asp_membership_refuses_a_tree_of_another_code` (and Ethereum twins where they apply). New **[S]** `adv_bridge_out_requires_the_sender_auth`, `adv_bridge_in_requires_the_sender_auth`; **[S+E]** `adv_settlement_needs_only_a_valid_attestation` (any caller); `adv_interface_is_the_reviewed_list` (the exported functions, or selectors, equal a list in the test, so a new function fails the test until reviewed; on Stellar the list includes `update_asp_membership` and `update_asp_non_membership`, each marked as reviewed under TA-12) |
+| P-11 | Admin abuse: the admin moves pool funds out, replaces a verifier, the root poster, the attester, `D` or the policy flags, upgrades the code, or uses an ASP tree swap (`update_asp_*`) or the ASP trees' contents to block or admit spenders. | Critical | No such function: configuration immutable (Ethereum constructor, Stellar `init_bridge` once), no setter for `policy_flags`, no upgrade entry point. `update_asp_*` exist on Stellar but only swap trees running the Wasm fixed at construction, and with `policy_flags = 0` no tree is read (TA-12) | `adv_interface_is_the_reviewed_list` (P-10); existing `init_bridge_runs_only_once`, `assert_policy_transact_skips_ignored_asp_root_validation`, `transact_skips_asp_root_canonical_validation_when_flags_ignore_field`. New **[S]** `adv_asp_tree_swap_changes_nothing_under_the_open_policy` (after `update_asp_membership` and `update_asp_non_membership`, the same `transact`, `bridge_out` and `bridge_in` still succeed with the same public inputs), `adv_policy_flags_cannot_change_after_construction`. The deployed `get_policy_flags` value (0) is recorded as evidence in the hardening report (2.7) |
 | P-12 | Liquidity exhaustion: claims exceed liquidity, so withdrawals fail; a failed withdrawal half-applies (nullifiers marked, tokens not sent). | High | Token transfer reverts the whole call; solvency by token balance (SPEC.md B14) | Existing `test_claimedNotesCannotWithdrawMoreThanTheLiquidity`, `test_transactRefusesAWithdrawalLargerThanThePoolBalance`. New **[S]** `adv_withdrawal_above_the_pool_balance_fails_atomically`, `adv_claim_beyond_liquidity_is_withdrawable_after_add_liquidity`. Remaining risk AR-6 |
 | P-13 | Cross-pool or cross-function replay: a proof or its ext data replayed on another pool, chain or function. | Critical | Ext-data hashes bind pool, token, chain and a function tag (B11) | Existing `transact_rejects_pool_a_proof_replayed_on_pool_b`, `bridge_ext_hashes_differ_from_each_other_and_from_transact`, `test_bridgeOutExtHashDiffersFromTransactAndBridgeIn`. New **[S+E]** `adv_bridge_in_proof_replayed_on_another_pool_is_refused`, `adv_bridge_out_proof_replayed_on_another_pool_is_refused` |
 | P-14 | Front-running: an observer copies a pending relayed proof and submits it first. | Low | Every output is bound by the proof; the copy has the same effect | Existing `bridge_in_rejects_a_second_claim` (the relayer's copy then fails). Accepted risk AR-7 |
@@ -286,8 +290,12 @@ How tests are named:
 
 ## 6. Accepted risks
 
-Accepted for the testnet sprint, by the owner, as listed in `CLAUDE.md`
-("Accepted testnet trust") and the README. None is acceptable on mainnet.
+Accepted for the testnet sprint. The owner's list of accepted testnet trust is
+in [`docs/agents/zk-bridge.md`](../agents/zk-bridge.md) (*Decisions that do
+not change without the user*), which points here for the full list, and in
+the README's *Trust assumptions*. The rows that go beyond those lists (AR-3,
+AR-6 to AR-16) are proposed by this model for the owner's review of this
+document. None is acceptable on mainnet.
 
 | ID | Risk | Why accepted | What would remove it |
 | --- | --- | --- | --- |
@@ -325,6 +333,7 @@ reason.
 | F-7 | The attester signs Sepolia transactions with `SEPOLIA_POSTER_KEY`. | `refund-attester.ts` (`round`) | Low | `attester submits with its own Sepolia key` |
 | F-8 | Nothing detects a posted root that was never an outbox root of the paired pool, or a refund of a claimed message. These are the only signals that TA-3 or TA-4 failed. | `services/indexer` | High (detection) | `flags a posted remote root that is not an outbox root of the paired pool`, `flags a refund whose claim nullifier is spent on the other chain` (`services/indexer/src/verify.test.ts`), reported in `/v1/status` |
 | F-9 | The root poster trusts one RPC per chain for the root it posts. | `services/bridge/src/root-poster.ts` | Medium | `refuses to post a root the indexer has not verified` (or a second RPC) |
+| F-11 | The services use the pool admin identity `zkross-deployer` for every Stellar read, so the admin key must sit on the service host; a compromise of that host gives the admin's powers (AC-9, AC-16). | `services/bridge/src/lib/stellar.ts` (`view`) | Medium | `reads go through a read-only identity, not the admin` |
 | F-10 | The services' variables (`STELLAR_RELAYER_SECRET`, `SEPOLIA_RELAYER_KEY`, `SEPOLIA_POSTER_KEY`, `ZKROSS_ATTESTER_KEY`, `ZKROSS_GVK_PRIV`, `ZKROSS_RELAYER_*`, `ZKROSS_ETH_ROOT_BLOCK`, `ZKROSS_POST_INTERVAL`, `ZKROSS_ATTEST_INTERVAL`) are not listed in `.env.example`. | `.env.example` | Docs | — (rule in `docs/agents/secrets.md`) |
 
 ## 8. Test plan by task
@@ -367,6 +376,8 @@ why one was dropped.
 | `adv_bridge_in_requires_the_sender_auth` | P-10 |
 | `adv_settlement_needs_only_a_valid_attestation` | P-10 |
 | `adv_interface_is_the_reviewed_list` | P-10, P-11 |
+| `adv_asp_tree_swap_changes_nothing_under_the_open_policy` | P-11, TA-12 |
+| `adv_policy_flags_cannot_change_after_construction` | P-11, TA-12 |
 | `adv_withdrawal_above_the_pool_balance_fails_atomically` | P-12 |
 | `adv_claim_beyond_liquidity_is_withdrawable_after_add_liquidity` | P-12 |
 | `adv_bridge_in_proof_replayed_on_another_pool_is_refused` | P-13 |
@@ -425,7 +436,7 @@ Ethereum only: `test_advAttestationOfWrongLengthIsRefused`,
 
 | ID | Constraint removed | Killing test | Threat |
 | --- | --- | --- | --- |
-| O28 | `bridged.scale <== scale` in `BridgeOut` | `bridge_out_value_uses_the_public_scale` | C-4 |
+| O28 | `bridged.scale <== scale` in `BridgeOut` (mutant uses scale 1; exploit witness on Stellar) | `bridge_out_value_uses_the_public_scale` | C-4 |
 | O29 | `msg.srcChain <== srcChain` in `BridgeOut` | `bridge_out_rejects_a_wrong_source_chain` | C-5 |
 | O30 | `msg.assetId <== assetId` in `BridgeOut` | `bridge_out_rejects_a_wrong_asset_id` | C-5 |
 | O31 | `msg.deadlineBucket <== deadlineBucket` in `BridgeOut` | `bridge_out_rejects_a_different_deadline` | C-5 |
@@ -435,26 +446,29 @@ Ethereum only: `test_advAttestationOfWrongLengthIsRefused`,
 | O35 | `gvk.outPubkey[nOuts] <== refundPk` | `bridge_out_refund_note_belongs_to_the_encrypted_key` | C-8 |
 | O36 | `gvk.D[0] <== D[0]` in `BridgeOut` | `bridge_out_encrypts_to_the_public_view_key` | C-9 |
 | O37 | `core.extDataHash <== extDataHash` | `bridge_out_binds_the_ext_data_hash` | C-10 |
-| I20 | `bridged.scale <== scale` in `BridgeIn` | `bridge_in_value_uses_the_public_scale` | C-4 |
+| I20 | `bridged.scale <== scale` in `BridgeIn` (mutant uses scale 10; exploit witness on Ethereum) | `bridge_in_value_uses_the_public_scale` | C-4 |
 | I21 | `msg.srcChain <== srcChain` in `BridgeIn` | `bridge_in_rejects_a_message_from_another_source_chain` | C-5 |
 | I22 | `msg.assetId <== assetId` in `BridgeIn` | `bridge_in_rejects_a_wrong_asset_id` | C-5 |
 | I23 | `tree.leaf <== msg.out` | `bridge_in_rejects_a_leaf_that_is_not_c` | C-6 |
-| I24 | `tree.pathIndices <== pathIndices` | `bridge_in_rejects_a_path_index_of_two_to_the_20` | C-6 |
-| I25 | `claim.inputs[0] <== claimSecret` | `bridge_in_claim_nullifier_uses_the_secret_inside_c` | C-7 |
-| I26 | `claim.inputs[1] <== 0` | `bridge_in_claim_nullifier_matches_spec_vector` | C-7 |
-| I27 | `gvk.D[0] <== D[0]` in `BridgeIn` | `bridge_in_encrypts_to_the_public_view_key` | C-9 |
-| I28 | `signal extDataSquare <== extDataHash * extDataHash` | `bridge_in_binds_the_ext_data_hash` | C-10 |
+| I24 | `claim.inputs[0] <== claimSecret` | `bridge_in_claim_nullifier_uses_the_secret_inside_c` | C-7 |
+| I25 | `claim.inputs[1] <== 0` | `bridge_in_claim_nullifier_matches_spec_vector` | C-7 |
+| I26 | `gvk.D[0] <== D[0]` in `BridgeIn` | `bridge_in_encrypts_to_the_public_view_key` | C-9 |
+| I27 | `signal extDataSquare <== extDataHash * extDataHash` | `bridge_in_binds_the_ext_data_hash` | C-10 |
 | G1 | `lowOrderCheck.out === 0` in `globalViewKey.circom` (low-order `D`) | `gvk_rejects_a_low_order_view_key` | C-9 |
 | G2 | `sCheck.out === 0` in `globalViewKey.circom` (shared secret at the identity) | `gvk_rejects_a_degenerate_shared_secret` | C-9 |
+| M1 | `indexBits.in <== pathIndices` in `merkleProof.circom` (path index aliasing) | `bridge_out_rejects_a_path_index_of_two_to_the_20` | C-1 |
 
 Each `<==` mutant becomes `<--` with a wrong value, as the existing entries do,
-so the mutant stands for a malicious prover. Task 2.4 also runs
+so the mutant stands for a malicious prover. A mutation is listed only if it
+changes the constraint system: rewiring a private input that feeds a single
+template (such as the path index of `bridge_in`) cannot be killed. The killing
+test builds the exploit witness the mutant allows and must see it refused. Task 2.4 also runs
 `node scripts/circuits/mutate.mjs` in CI and regenerates
 `scripts/circuits/mutation-report.md`.
 
 ### 2.6 Fixes, with their service and app tests
 
-F-2 to F-10 of [section 7](#7-findings-for-task-26), plus:
+F-2 to F-11 of [section 7](#7-findings-for-task-26), plus:
 
 - `services/bridge/src/root-poster.test.ts`: `reads the Sepolia root at the
   finalized block by default`, `reads root and leaf count at the same block`,
