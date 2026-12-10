@@ -11,6 +11,7 @@ import { privateKeyToAccount, sign } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { SEPOLIA_CHAIN_ID, SEPOLIA_RPC, STELLAR_CHAIN_ID, deployments, env, links, need } from "./lib/config.ts";
 import { poolAbi } from "./lib/eth.ts";
+import { heartbeat, serveHealth } from "./lib/health.ts";
 import * as zk from "./lib/prover.ts";
 import * as stellar from "./lib/stellar.ts";
 
@@ -94,11 +95,16 @@ export async function round(nowSeconds?: bigint): Promise<Settled[]> {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const once = process.argv.includes("--once");
   const interval = Number(env.ZKROSS_ATTEST_INTERVAL ?? 300) * 1000;
+  // Liveness on ZKROSS_ATTESTER_HEALTH_PORT (loopback), when that is set.
+  const hb = heartbeat("refund-attester", interval);
+  if (!once && env.ZKROSS_ATTESTER_HEALTH_PORT) serveHealth(hb, Number(env.ZKROSS_ATTESTER_HEALTH_PORT));
   for (;;) {
     try {
       for (const s of await round()) console.log(`[refund-attester] ${s.chain} ${s.status} ${s.c}: ${s.tx}`);
+      hb.beat();
     } catch (e) {
       console.error(`[refund-attester] ${(e as Error).message}`);
+      hb.beat(e);
     }
     if (once) break;
     await new Promise((r) => setTimeout(r, interval));

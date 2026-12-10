@@ -307,6 +307,9 @@ npm start
 
 ### Services in detail
 
+Every service has a `GET /health` route and `.github/workflows/uptime.yml`
+probes them; see [`docs/operations.md`](docs/operations.md).
+
 - **Relayer** (`POST /relay`, `GET /status/:hash`, `GET /health`). Relays only
   withdrawals, private transfers, bridge outs and claims to the two ZKross
   pools, never deposits. Simulates first, caps gas and fees, rate-limits per

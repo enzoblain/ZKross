@@ -7,7 +7,7 @@ import { after, before, test } from "node:test";
 // Before the config loads, so the relayer sees it.
 process.env.ZKROSS_RELAYER_RATE = "5";
 const { deployments } = await import("./lib/config.ts");
-const { startRelayer, validate } = await import("./relayer.ts");
+const { health, startRelayer, validate } = await import("./relayer.ts");
 
 const S = deployments.stellarTestnet.zkross.pool;
 const E = deployments.sepolia.zkross.pool;
@@ -60,4 +60,17 @@ test("CORS allows the site only, and the rate limit applies per IP", async () =>
   const codes = [];
   for (let i = 0; i < 4; i++) codes.push((await fetch(`${base}/health`)).status);
   assert.ok(codes.includes(429), `expected a 429 after the limit, got ${codes}`);
+});
+
+test("/health turns 503 when a root poster in the same process stops finishing rounds", async () => {
+  const { heartbeat } = await import("./lib/health.ts");
+  let now = 0;
+  const hb = heartbeat("root-poster-test", 1_000, () => now);
+  assert.equal(health().status, 200);
+  now += 10_000;
+  const stale = health();
+  assert.equal(stale.status, 503);
+  assert.equal((stale.body.loops as any)["root-poster-test"].ok, false);
+  hb.beat();
+  assert.equal(health().status, 200);
 });

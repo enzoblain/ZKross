@@ -1,0 +1,63 @@
+// Liveness of the looping services (root poster, refund attester). A loop
+// reports each round here; /health answers 503 once no round has finished for
+// three intervals, so a hung RPC call or a dead loop is noticed, not just a
+// dead process. Error messages are not exposed: they may quote an RPC URL.
+import http from "node:http";
+
+export type Heartbeat = {
+  name: string;
+  /** Marks a round finished; `error` is set when it failed (the loop still lives). */
+  beat(error?: unknown): void;
+  /** The `/health` body and status code. */
+  report(now?: number): { status: number; body: Record<string, unknown> };
+};
+
+const beats = new Map<string, Heartbeat>();
+
+/** A heartbeat for a loop that runs a round every `intervalMs`; stale after three. */
+export function heartbeat(name: string, intervalMs: number, clock: () => number = Date.now): Heartbeat {
+  const startedAt = clock();
+  let lastRound: number | null = null;
+  let lastOk: number | null = null;
+  let failing = false;
+  const hb: Heartbeat = {
+    name,
+    beat(error) {
+      lastRound = clock();
+      failing = error !== undefined;
+      if (!failing) lastOk = lastRound;
+    },
+    report(now = clock()) {
+      // Before the first round ends, allow three intervals from start-up.
+      const stale = now - (lastRound ?? startedAt) > 3 * intervalMs;
+      const body = {
+        ok: !stale,
+        service: name,
+        intervalSeconds: intervalMs / 1000,
+        lastRoundAgoSeconds: lastRound === null ? null : Math.round((now - lastRound) / 1000),
+        lastSuccessAgoSeconds: lastOk === null ? null : Math.round((now - lastOk) / 1000),
+        lastRoundFailed: failing,
+        ...(stale ? { error: `no round finished in the last ${Math.round((3 * intervalMs) / 1000)} seconds` } : {}),
+      };
+      return { status: stale ? 503 : 200, body };
+    },
+  };
+  beats.set(name, hb);
+  return hb;
+}
+
+/** Heartbeats registered in this process (the relayer folds them into its own /health). */
+export function registered(): Heartbeat[] {
+  return [...beats.values()];
+}
+
+/** Serves `GET /health` for one heartbeat on `host:port` (loopback by default). */
+export function serveHealth(hb: Heartbeat, port: number, host = "127.0.0.1"): http.Server {
+  const server = http.createServer((req, res) => {
+    const { status, body } = req.method === "GET" && req.url === "/health" ? hb.report() : { status: 404, body: { error: "not found" } };
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(JSON.stringify(body));
+  });
+  server.listen(port, host, () => console.log(`[${hb.name}] health on http://${host}:${port}/health`));
+  return server;
+}
