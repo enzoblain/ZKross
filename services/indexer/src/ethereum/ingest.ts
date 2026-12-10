@@ -27,7 +27,7 @@ export type EthIngesterOptions = {
 const CHAIN = 'ethereum'
 
 export class EthereumIngester {
-  readonly status: EthIngesterStatus = { next: 0, head: 0, finalized: 0, stalled: false, lastError: null }
+  readonly status: EthIngesterStatus = { next: 0, head: 0, finalized: 0, stalled: false, lastError: null, lastRunAt: null }
   private readonly unknownLogged = new Set<string>()
 
   constructor(private readonly o: EthIngesterOptions) {}
@@ -140,8 +140,8 @@ export class EthereumIngester {
     return found
   }
 
-  /** Runs until `signal` aborts: catch up, then poll; retry failures with backoff (1 s doubling to 60 s). */
-  run(signal: AbortSignal, pollMs: number) {
-    return runLoop({ step: () => this.step(), status: this.status, label: 'ethereum', unit: 'block', signal, pollMs, log: this.o.log, sleep: this.o.sleep })
+  /** Runs until `signal` aborts: catch up, run `afterCatchUp` (the root check), then poll; retry failures with backoff (1 s doubling to 60 s). */
+  run(signal: AbortSignal, pollMs: number, afterCatchUp?: () => Promise<void>) {
+    return runLoop({ step: () => this.step(), status: this.status, label: 'ethereum', unit: 'block', signal, pollMs, afterCatchUp, log: this.o.log, sleep: this.o.sleep })
   }
 }

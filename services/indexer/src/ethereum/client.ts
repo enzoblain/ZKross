@@ -4,6 +4,7 @@ import { createPublicClient, erc20Abi, http, parseEventLogs } from 'viem'
 import { sepolia } from 'viem/chains'
 
 import type { TxRow } from '../db.ts'
+import { REQUEST_TIMEOUT_MS } from '../http.ts'
 import type { RawLog } from './events.ts'
 
 export interface EthClient {
@@ -43,7 +44,7 @@ async function patiently<T>(fn: () => Promise<T>, pause = 1000): Promise<T> {
 }
 
 export function viemClient(o: { rpcUrl: string; pool: string; usdc: string; pause?: number }): EthClient {
-  const rpc = createPublicClient({ chain: sepolia, transport: http(o.rpcUrl, { retryCount: 1 }) })
+  const rpc = createPublicClient({ chain: sepolia, transport: http(o.rpcUrl, { retryCount: 1, timeout: REQUEST_TIMEOUT_MS }) })
   const client = new Proxy(rpc, { get: (t, k) => (typeof t[k as keyof typeof t] === 'function' ? (...a: unknown[]) => patiently(() => (t[k as keyof typeof t] as (...x: unknown[]) => Promise<unknown>)(...a)) : t[k as keyof typeof t]) }) as typeof rpc
   const pool = o.pool as `0x${string}`
   return {

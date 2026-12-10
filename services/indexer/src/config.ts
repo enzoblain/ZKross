@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 export const SERVICE_DIR = path.resolve(HERE, '..')
-const REPO = path.resolve(SERVICE_DIR, '../..')
+export const REPO = path.resolve(SERVICE_DIR, '../..')
 
 /** The default data-lake folder: SDF's Galexie export of the current testnet. */
 export const DEFAULT_ARCHIVE_URL =
@@ -35,8 +35,21 @@ export type EthereumSettings = {
   logChunk: number
 }
 
+/** The HTTP API's settings (docs/indexer.md, "Where it runs"). */
+export type ApiSettings = {
+  host: string
+  port: number
+  /** Origins allowed by CORS. */
+  origins: string[]
+  /** Requests per minute per IP. */
+  ratePerMinute: number
+  /** Behind a proxy or tunnel: rate-limit by the first `X-Forwarded-For` address. */
+  trustProxy: boolean
+}
+
 export type Config = {
   dbPath: string
+  api: ApiSettings
   stellar: StellarSettings
   ethereum: EthereumSettings
   /** Ledgers kept as a safety margin inside the RPC window before the data lake takes over. */
@@ -53,8 +66,22 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const net = deployments.stellarTestnet
   const sepolia = deployments.sepolia
   const archive = env.ZKROSS_STELLAR_ARCHIVE_URL?.trim() || DEFAULT_ARCHIVE_URL
+  const port = Number(env.ZKROSS_INDEXER_PORT?.trim() || 8790)
+  const rate = Number(env.ZKROSS_INDEXER_RATE?.trim() || 120)
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('ZKROSS_INDEXER_PORT must be a port number')
+  if (!Number.isInteger(rate) || rate < 1) throw new Error('ZKROSS_INDEXER_RATE must be a positive integer')
   return {
     dbPath: path.resolve(env.ZKROSS_INDEXER_DB?.trim() || path.join(SERVICE_DIR, 'data/indexer.sqlite')),
+    api: {
+      host: env.ZKROSS_INDEXER_HOST?.trim() || '127.0.0.1',
+      port,
+      origins: (env.ZKROSS_INDEXER_ORIGINS?.trim() || 'http://127.0.0.1:5173,http://localhost:5173')
+        .split(',')
+        .map((o) => o.trim())
+        .filter(Boolean),
+      ratePerMinute: rate,
+      trustProxy: env.ZKROSS_INDEXER_TRUST_PROXY?.trim() === '1',
+    },
     stellar: {
       passphrase: net.networkPassphrase,
       rpcUrl: net.rpcUrl,

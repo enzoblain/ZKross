@@ -103,6 +103,8 @@ jobs:
             indexer:
               - 'services/indexer/**'
               - 'deployments.json'
+              # Poseidon2 constants and SPEC.md vectors the trees are built and tested with.
+              - 'contracts/ethereum/test/fixtures/**'
               - 'package.json'
               - 'package-lock.json'
               - '.github/workflows/**'
