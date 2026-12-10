@@ -162,9 +162,11 @@ every 2 hours per address and chain). Stellar accounts need a USDC trustline.
 > Your notes are kept in this browser and also published on-chain, encrypted
 > to your identity's key. On a new device, or after clearing site data, use
 > **Recover from chain** on the Balance page: one signature from your identity
-> wallet rebuilds your balance and any transfer waiting for its claim. (Stellar
-> notes older than about 7 days, which the public Stellar RPC no longer serves,
-> can only come from an Activity backup.)
+> wallet rebuilds your balance and any transfer waiting for its claim. History
+> is read from the indexer (`VITE_INDEXER_URL`, `npm run indexer`) when it is
+> running and verified, and from public RPC otherwise; without the indexer,
+> Stellar notes older than about 7 days, which the public Stellar RPC no longer
+> serves, can only come from an Activity backup.
 
 ## Privacy model
 

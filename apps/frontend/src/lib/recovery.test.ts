@@ -16,6 +16,8 @@ const h = vi.hoisted(() => ({
   sealed: new Map<string, { pk: string; plaintext: string }>(),
   published: { ethereum: [], stellar: [] } as Record<string, PublishedNote[]>,
   bridgeOuts: { ethereum: [], stellar: [] } as Record<string, PublishedBridgeOut[]>,
+  source: { ethereum: 'rpc', stellar: 'rpc' } as Record<string, 'indexer' | 'rpc'>,
+  limited: [] as string[],
   spent: new Set<string>(),
   claimed: new Set<string>(),
   status: new Map<string, string>(),
@@ -76,6 +78,7 @@ vi.mock('./pools', async () => {
     },
     publishedNotes: async () => h.published[network],
     publishedBridgeOuts: async () => h.bridgeOuts[network],
+    publishedHistory: async () => ({ notes: h.published[network], bridgeOuts: h.bridgeOuts[network], source: h.source[network], limited: h.limited.includes(network), indexerError: h.source[network] === 'rpc' ? 'the indexer did not answer' : undefined }),
     isSpent: async (n) => h.spent.has(n),
     isClaimed: async (n) => h.claimed.has(n),
     bridgeStatus: async (c) => (h.status.get(c) ?? 'pending') as never,
@@ -101,6 +104,8 @@ beforeEach(() => {
   h.published = { ethereum: [], stellar: [] }
   h.bridgeOuts = { ethereum: [], stellar: [] }
   h.spent = new Set()
+  h.source = { ethereum: 'rpc', stellar: 'rpc' }
+  h.limited = []
   h.claimed = new Set()
   h.status = new Map()
 })
@@ -121,6 +126,20 @@ describe('recovering from the chain', () => {
     expect(r).toMatchObject({ notes: 2, balance: { ethereum: 3_000_000n, stellar: 20_000_000n }, transfers: 0 })
     expect(store.balanceOf('ethereum', KEY.pk)).toBe(3_000_000n)
     expect(store.balanceOf('stellar', KEY.pk)).toBe(20_000_000n)
+  })
+
+  it('reports where each history came from, and that RPC alone cut Stellar to its window', async () => {
+    await deposit('ethereum', 3_000_000n)
+    wipeBrowser()
+    h.source = { ethereum: 'indexer', stellar: 'rpc' }
+    h.limited = ['stellar']
+
+    const r = await recoverFromChain(IDENTITY)
+
+    expect(r.sources).toEqual({ ethereum: 'indexer', stellar: 'rpc' })
+    expect(r.limited).toEqual(['stellar'])
+    expect(r.indexerErrors).toEqual({ stellar: 'the indexer did not answer' })
+    expect(r.balance.ethereum).toBe(3_000_000n)
   })
 
   it('ignores notes for someone else, tampered payloads and the old placeholders, and records spent notes as spent', async () => {

@@ -105,10 +105,10 @@ export async function getLogsCaughtUp(args: { event?: unknown; fromBlock: bigint
 }
 
 /** The pool's logs (one event, or all) from the deploy block on, in chunks. */
-async function chunkedLogs(event?: unknown) {
+async function chunkedLogs(event?: unknown, start = sepoliaConfig.deployBlock) {
   const latest = await publicClient.getBlockNumber()
   const logs = []
-  for (let from = sepoliaConfig.deployBlock; from <= latest; from += LOG_CHUNK) {
+  for (let from = start; from <= latest; from += LOG_CHUNK) {
     const to = from + LOG_CHUNK - 1n < latest ? from + LOG_CHUNK - 1n : latest
     logs.push(...(await getLogsCaughtUp({ event, fromBlock: from, toBlock: to })))
   }
@@ -116,8 +116,8 @@ async function chunkedLogs(event?: unknown) {
 }
 
 /** The pool's logs for one event from the deploy block on. */
-async function poolLogs(eventName: 'NewCommitment' | 'BridgeOut' | 'LiquidityAdded') {
-  const logs = await chunkedLogs(getAbiItem({ abi: shieldedPoolAbi, name: eventName }))
+async function poolLogs(eventName: 'NewCommitment' | 'BridgeOut' | 'LiquidityAdded', start?: bigint) {
+  const logs = await chunkedLogs(getAbiItem({ abi: shieldedPoolAbi, name: eventName }), start)
   return parseEventLogs({ abi: shieldedPoolAbi, logs, eventName })
 }
 
@@ -134,16 +134,16 @@ export async function noteLeaves(): Promise<Hex[]> {
 }
 
 /** Notes with their encrypted outputs (SPEC.md B10), for recovery. */
-export async function publishedNotes() {
-  return (await poolLogs('NewCommitment')).map((log) => {
+export async function publishedNotes(fromBlock?: bigint) {
+  return (await poolLogs('NewCommitment', fromBlock)).map((log) => {
     const { index, commitment, encryptedOutput } = log.args as { index: number; commitment: bigint; encryptedOutput: Hex }
     return { index: Number(index), commitment: hex32(commitment), data: encryptedOutput }
   })
 }
 
 /** Bridge outs with their encrypted payloads (SPEC.md B10), for recovery. */
-export async function publishedBridgeOuts() {
-  return (await poolLogs('BridgeOut')).map((log) => {
+export async function publishedBridgeOuts(fromBlock?: bigint) {
+  return (await poolLogs('BridgeOut', fromBlock)).map((log) => {
     const a = log.args as { bridgeMessage: bigint; deadlineBucket: bigint; refundCommitment: bigint; encryptedRefund: Hex; encryptedBridgeMessage: Hex }
     return { message: hex32(a.bridgeMessage), deadline: BigInt(a.deadlineBucket), refundCommitment: hex32(a.refundCommitment), refund: a.encryptedRefund, data: a.encryptedBridgeMessage }
   })
