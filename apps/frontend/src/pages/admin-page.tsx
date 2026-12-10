@@ -19,6 +19,7 @@ import { Switch } from '../components/ui/switch'
 import {
   type AdminNote,
   type AdminTx,
+  type ChainSource,
   type LedgerTx,
   type TxKind,
   adminCsv,
@@ -123,12 +124,12 @@ function AdminDetails({ row, hoveredLink, onHoverLink }: { row: AdminTx; hovered
 
 /** Both pools' transactions and public USDC balances (no key involved). */
 async function fetchPublicData() {
-  const [txs, stellarUsdc, ethereumUsdc] = await Promise.all([
+  const [{ txs, sources }, stellarUsdc, ethereumUsdc] = await Promise.all([
     loadLedger(),
     pools.stellar.poolUsdcBalance().catch(() => null),
     isDeployed('ethereum') ? pools.ethereum.poolUsdcBalance().catch(() => null) : Promise.resolve(null),
   ])
-  return { txs, poolUsdc: { stellar: stellarUsdc, ethereum: ethereumUsdc } as Record<NetworkId, bigint | null> }
+  return { txs, sources, poolUsdc: { stellar: stellarUsdc, ethereum: ethereumUsdc } as Record<NetworkId, bigint | null> }
 }
 
 function LedgerRow({ row, showAdmin, hoveredLink, onHoverLink }: { row: AdminTx; showAdmin: boolean; hoveredLink: string | null; onHoverLink: (id: string | null) => void }) {
@@ -175,9 +176,32 @@ function FlowHeader({ flow }: { flow: Flow }) {
   )
 }
 
+/** Where each chain's transactions came from, and the limit of an RPC-only read. */
+function DataSources({ sources }: { sources: Partial<Record<NetworkId, ChainSource>> }) {
+  const entries = (Object.entries(sources) as [NetworkId, ChainSource][]).filter(([, s]) => s)
+  const limited = entries.filter(([, s]) => s.limited)
+  return (
+    <div className="mt-5 text-[11px] leading-5 text-subtle" data-testid="data-sources">
+      <p>
+        Data from{' '}
+        {entries
+          .map(([n, s]) => `${networkMeta[n].shortName}: ${s.source === 'indexer' ? `indexer, up to ${n === 'stellar' ? 'ledger' : 'block'} ${s.to}` : n === 'stellar' ? 'RPC, last 7 days only' : 'RPC'}`)
+          .join(' · ')}
+        .
+      </p>
+      {limited.length > 0 && (
+        <p role="alert" className="mt-2 rounded-2xl border border-danger/25 bg-danger/[0.055] p-4 text-danger">
+          Only the last 7 days of {limited.map(([n]) => networkMeta[n].shortName).join(' and ')} history could be read ({limited[0][1].indexerError ?? 'the indexer could not be used'}), so older transactions are missing. Start the indexer with <code>npm run indexer</code>.
+        </p>
+      )}
+    </div>
+  )
+}
+
 function AdminPage() {
   const [ledger, setLedger] = useState<LedgerTx[] | null>(null)
   const [poolUsdc, setPoolUsdc] = useState<Record<NetworkId, bigint | null>>({ stellar: null, ethereum: null })
+  const [sources, setSources] = useState<Partial<Record<NetworkId, ChainSource>>>({})
   const [loadError, setLoadError] = useState('')
   const [loading, setLoading] = useState(true)
   // The view key lives only in this component's memory: never stored or sent.
@@ -197,6 +221,7 @@ function AdminPage() {
       return null
     }
     setLedger(data.txs)
+    setSources(data.sources)
     setPoolUsdc(data.poolUsdc)
     return data.txs
   }
@@ -353,6 +378,7 @@ function AdminPage() {
       {showAdmin && mismatches > 0 && (
         <div role="alert" className="mt-5 flex items-start gap-3 rounded-2xl border border-danger/25 bg-danger/[0.055] p-4 text-[11px] leading-5 text-danger"><AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0" /><p>{mismatches} transaction{mismatches > 1 ? 's have' : ' has'} a decrypted note or message that does not match its on-chain commitment. That would be a circuit bug.</p></div>
       )}
+      {ledger && <DataSources sources={sources} />}
       {loadError && <div role="alert" className="mt-5 rounded-2xl border border-danger/25 bg-danger/[0.055] p-4 text-[11px] leading-5 text-danger">{loadError}</div>}
 
       <section className="mt-5 overflow-hidden rounded-[2rem] border border-border bg-surface" aria-labelledby="ledger-title">

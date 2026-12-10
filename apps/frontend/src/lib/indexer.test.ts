@@ -3,13 +3,13 @@
 // the RPC tail is merged without duplicates.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { IndexerUnavailable, indexedHistory, indexerStatus } from './indexer'
+import { IndexerUnavailable, indexedHistory, indexedTransactions, indexerStatus } from './indexer'
 import { readHistory } from './pools'
 import type { PublishedBridgeOut, PublishedNote } from './pools'
 import type { Hex } from './zk/types'
 
 const TO = { ledger: 1000, time: 1 }
-const status = (over: object = {}) => ({ indexedTo: TO, head: 1005, lag: 5, verified: true, stalled: false, notes: 3, bridgeOuts: 2, lastError: null, ...over })
+const status = (over: object = {}) => ({ indexedTo: TO, head: 1005, lag: 5, verified: true, stalled: false, notes: 3, bridgeOuts: 2, events: 4, lastError: null, ...over })
 const note = (index: number) => ({ seq: index + 1, index, commitment: `0x0${index}`, encryptedOutput: `0xe${index}` })
 const out = (outboxIndex: number) => ({
   seq: 100 + outboxIndex,
@@ -142,6 +142,35 @@ describe('the indexer client', () => {
       '/v1/ethereum/bridge-outs': paged([]),
     })
     await expect(indexedHistory('ethereum')).rejects.toThrow(/gap/)
+  })
+})
+
+describe('indexed transactions', () => {
+  const event = (seq: number) => ({ seq, id: `e${seq}`, ledger: 900, txHash: 'aa', time: 5, name: 'new_commitment', data: {} })
+  const tx = (seq: number, events: number, over: object = {}) => ({
+    seq, hash: `h${seq}`, ledger: 900, time: 5, sender: 'G', usdc: [], events: Array.from({ length: events }, (_, i) => event(seq + i)), ...over,
+  })
+
+  it('reads every page and counts the events against the status', async () => {
+    serve({ '/v1/status': () => ({ stellar: status() }), '/v1/stellar/transactions': paged([tx(1, 2), tx(3, 1), tx(4, 1)]) })
+    const read = await indexedTransactions('stellar')
+    expect(read.transactions.map((t) => t.hash)).toEqual(['h1', 'h3', 'h4'])
+    expect(read.to).toBe(1000)
+  })
+
+  it('refuses a list that holds fewer events than the status counts', async () => {
+    serve({ '/v1/status': () => ({ stellar: status() }), '/v1/stellar/transactions': paged([tx(1, 2), tx(3, 1)]) })
+    await expect(indexedTransactions('stellar')).rejects.toThrow(/hold 3 events, its status 4/)
+  })
+
+  it('refuses a transaction whose sender or time is not stored yet', async () => {
+    serve({ '/v1/status': () => ({ stellar: status() }), '/v1/stellar/transactions': paged([tx(1, 2), tx(3, 1), tx(4, 1, { time: null })]) })
+    await expect(indexedTransactions('stellar')).rejects.toThrow(/has not stored the details of transaction h4/)
+  })
+
+  it('is unavailable when the chain is not verified', async () => {
+    serve({ '/v1/status': () => ({ stellar: status({ verified: null }) }) })
+    await expect(indexedTransactions('stellar')).rejects.toThrow(IndexerUnavailable)
   })
 })
 

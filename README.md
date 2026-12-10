@@ -148,7 +148,7 @@ every 2 hours per address and chain). Stellar accounts need a USDC trustline.
 | **Activity** | Your transfers, stored in this browser, with explorer links. Unfinished transfers resume here. Export a backup of your notes. |
 | **Privacy** | What is hidden and what stays public. |
 | **Compliance** | How the auditor's Global View Key works. |
-| **Admin** | Every pool transaction on both chains, as the public sees it and, with the view key, as the auditor sees it. |
+| **Admin** | Every pool transaction on both chains, as the public sees it and, with the view key, as the auditor sees it. Reads the local indexer when it runs, so transfers older than Stellar RPC's 7 days stay listed (the page says where its data came from). |
 
 **A first transfer**
 

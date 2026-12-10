@@ -3,7 +3,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
-import { type AdminNote, type AdminTx, type AdminZk, type LedgerTx, adminCsv, balances, decryptLedger, groupFlows } from './admin-ledger'
+import { type AdminNote, type AdminTx, type AdminZk, type LedgerTx, adminCsv, balances, decryptLedger, groupFlows, indexedLedger } from './admin-ledger'
+import { poolAddress } from './config'
+import type { IndexedEvent } from './indexer'
 import { ciphertext } from './zk/proof-args'
 import type { BuiltTransact, Hex, ProverWasm, Proved } from './zk/types'
 
@@ -167,5 +169,39 @@ describe('grouping the admin view into flows', () => {
     const a = row({ time: 1, kind: 'deposit', commitments: [c(1n)] }, { outputs: [n(1n, 5n)] })
     const b = row({ time: 2, kind: 'deposit', commitments: [c(2n)] }, { outputs: [n(2n, 5n)] })
     expect(groupFlows([a, b]).map((f) => f.rows.length)).toEqual([1, 1])
+  })
+})
+
+describe('ledger from the indexer', () => {
+  const ct = { rx: '0x01', ry: '0x02', c1: '0x03', c2: '0x04', c3: '0x05' }
+  const zero = { rx: '0x00', ry: '0x00', c1: '0x00', c2: '0x00', c3: '0x00' }
+  const ev = (seq: number, name: string, data: Record<string, unknown>): IndexedEvent => ({ seq, id: `${seq}`, ledger: 7, txHash: 'h', time: 9, name, data })
+  const base = { ledger: 7, time: 9, sender: 'GSENDER' }
+
+  it('rebuilds a bridge out, its claim and a deposit from the canonical events', () => {
+    const txs = indexedLedger('stellar', [
+      {
+        ...base, seq: 1, hash: 'dep', usdc: [{ from: 'GSENDER', to: poolAddress('stellar')!, amount: '30000000' }],
+        events: [ev(1, 'new_commitment', { commitment: '0x0a', index: 4, encrypted_output: '0x', gvk_ciphertext: ct })],
+      },
+      {
+        ...base, seq: 2, hash: 'out', usdc: [],
+        events: [
+          ev(2, 'new_nullifier', { nullifier: '0x0b', gvk_ciphertext: ct }),
+          ev(3, 'bridge_out', { bridge_message: '0x0c', outbox_index: 0, deadline_bucket: '498055', refund_commitment: '0x0d', refund_ciphertext: ct, bridge_ciphertext: ct }),
+        ],
+      },
+      { ...base, seq: 4, hash: 'claim', usdc: [], events: [ev(4, 'bridge_in', { claim_nullifier: '0x0e', remote_root: '0x0f' }), ev(5, 'new_commitment', { commitment: '0x10', index: 5, gvk_ciphertext: zero })] },
+      { ...base, seq: 6, hash: 'root', usdc: [], events: [ev(6, 'remote_root_posted', { root: '0x11' })] },
+    ])
+    expect(txs.map((t) => t.kind)).toEqual(['deposit', 'bridgeOut', 'bridgeIn', 'root'])
+    expect(txs[0]).toMatchObject({ publicAmount: 30000000n, counterparty: 'GSENDER', time: 9 })
+    expect(txs[0].commitments[0]).toMatchObject({ index: 4, commitment: 10n, ct: { r: { x: 1n, y: 2n }, c1: 3n, c2: 4n, c3: 5n } })
+    expect(txs[1].bridgeOut).toMatchObject({ message: 12n, deadline: 498055n, refundCommitment: 13n })
+    expect(txs[1].nullifiers[0].nullifier).toBe(11n)
+    expect(txs[2].claimNullifier).toBe(14n)
+    // The all-zero ciphertext of a refund or claim leaf is no ciphertext.
+    expect(txs[2].commitments[0].ct).toBeNull()
+    expect(txs[3].root).toBe(17n)
   })
 })

@@ -6,6 +6,7 @@
 import { formatMessage, formatNote, toNoteAmount } from './amounts'
 import { chainId, isDeployed, poolAddress, protocol } from './config'
 import * as eth from './eth'
+import { type IndexedCiphertext, type IndexedTransaction, indexedTransactions, IndexerUnavailable } from './indexer'
 import { type NetworkId, otherNetwork } from './networks'
 import * as stellar from './stellar'
 import { hex32 } from './zk/prover'
@@ -214,20 +215,98 @@ async function inBatches<T, R>(items: T[], f: (item: T) => Promise<R>, size = 6)
   return out
 }
 
-/** Every pool transaction on both chains (public data only), oldest first. */
-export async function loadLedger(): Promise<LedgerTx[]> {
-  const all: LedgerTx[] = []
-  const events = await stellar.poolEvents()
-  const sHashes = [...new Set(events.map((e) => e.txHash))]
-  const sDetails = await inBatches(sHashes, stellar.txDetails)
-  all.push(...stellarLedger(events, new Map(sHashes.map((h, i) => [h, sDetails[i]]))))
-  if (isDeployed('ethereum')) {
-    const logs = await eth.allPoolLogs()
-    const eHashes = [...new Set(logs.map((l) => l.transactionHash))]
-    const eDetails = await inBatches(eHashes, eth.txDetails)
-    all.push(...ethereumLedger(logs, new Map(eHashes.map((h, i) => [h, eDetails[i]]))))
+const indexedCiphertext = (c: IndexedCiphertext | null | undefined): Ciphertext | null =>
+  c ? ciphertext({ r: { x: c.rx, y: c.ry }, c1: c.c1, c2: c.c2, c3: c.c3 }) : null
+
+/** Ledger transactions from the indexer's transactions (docs/indexer.md, `/v1/:chain/transactions`). */
+export function indexedLedger(network: NetworkId, transactions: IndexedTransaction[]): LedgerTx[] {
+  return transactions.map((t) => {
+    const usdc = t.usdc.map((m) => ({ from: m.from, to: m.to, amount: BigInt(m.amount) }))
+    const tx = emptyTx(network, t.hash, t.time ?? 0, t.sender ?? '', usdc)
+    for (const { name, data } of t.events) {
+      const ct = (key: string) => indexedCiphertext(data[key] as IndexedCiphertext | null)
+      switch (name) {
+        case 'new_commitment':
+          tx.commitments.push({ index: Number(data.index), commitment: big(data.commitment), ct: ct('gvk_ciphertext') })
+          break
+        case 'new_nullifier':
+          tx.nullifiers.push({ nullifier: big(data.nullifier), ct: ct('gvk_ciphertext') })
+          break
+        case 'bridge_out':
+          tx.bridgeOut = {
+            message: big(data.bridge_message),
+            deadline: big(data.deadline_bucket),
+            refundCommitment: big(data.refund_commitment),
+            ct: ct('bridge_ciphertext')!,
+            refundCt: ct('refund_ciphertext')!,
+          }
+          break
+        case 'bridge_in':
+          tx.claimNullifier = big(data.claim_nullifier)
+          break
+        case 'bridge_refunded':
+        case 'bridge_finalized':
+          tx.settles = big(data.bridge_message)
+          break
+        case 'remote_root_posted':
+          tx.root = big(data.root)
+          break
+      }
+    }
+    return { ...tx, kind: classify(tx) }
+  })
+}
+
+/** Where one chain's transactions came from. */
+export type ChainSource = {
+  source: 'indexer' | 'rpc'
+  /** Indexer: the last ledger (Stellar) or block (Sepolia) it covered; RPC read the rest. */
+  to?: number
+  /** RPC alone: why the indexer was not used. */
+  indexerError?: string
+  /** RPC alone on Stellar: history cut to RPC's window (about 7 days). */
+  limited?: boolean
+}
+
+/** The transactions of one chain: the indexer up to what it indexed, then RPC; RPC alone if the indexer is not fit to read. */
+async function chainLedger(network: NetworkId): Promise<{ txs: LedgerTx[]; from: ChainSource }> {
+  const viaRpc = async (from?: number): Promise<{ txs: LedgerTx[]; limited: boolean }> => {
+    if (network === 'stellar') {
+      let limited = false
+      const events = await stellar.poolEvents(from, () => (limited = true))
+      const hashes = [...new Set(events.map((e) => e.txHash))]
+      const details = await inBatches(hashes, stellar.txDetails)
+      return { txs: stellarLedger(events, new Map(hashes.map((h, i) => [h, details[i]]))), limited }
+    }
+    const logs = await eth.allPoolLogs(from === undefined ? undefined : BigInt(from))
+    const hashes = [...new Set(logs.map((l) => l.transactionHash))]
+    const details = await inBatches(hashes, eth.txDetails)
+    return { txs: ethereumLedger(logs, new Map(hashes.map((h, i) => [h, details[i]]))), limited: false }
   }
-  return all.sort((a, b) => a.time - b.time)
+  try {
+    const indexed = await indexedTransactions(network)
+    const tail = await viaRpc(indexed.to + 1)
+    if (tail.limited) throw new IndexerUnavailable('the indexer is too far behind for RPC to cover the rest')
+    const known = new Set(indexed.transactions.map((t) => t.hash.toLowerCase()))
+    const txs = [...indexedLedger(network, indexed.transactions), ...tail.txs.filter((t) => !known.has(t.hash.toLowerCase()))]
+    return { txs, from: { source: 'indexer', to: indexed.to } }
+  } catch (error) {
+    if (!(error instanceof IndexerUnavailable)) throw error
+    const rpc = await viaRpc()
+    return { txs: rpc.txs, from: { source: 'rpc', indexerError: error.message, limited: rpc.limited } }
+  }
+}
+
+export type Ledger = { txs: LedgerTx[]; sources: Partial<Record<NetworkId, ChainSource>> }
+
+/** Every pool transaction on both chains (public data only), oldest first, and where each chain's came from. */
+export async function loadLedger(): Promise<Ledger> {
+  const networks = (['stellar', 'ethereum'] as NetworkId[]).filter(isDeployed)
+  const chains = await Promise.all(networks.map(chainLedger))
+  return {
+    txs: chains.flatMap((c) => c.txs).sort((a, b) => a.time - b.time),
+    sources: Object.fromEntries(networks.map((n, i) => [n, chains[i].from])),
+  }
 }
 
 /** Decrypts every ciphertext in one call, falling back to one by one. */
