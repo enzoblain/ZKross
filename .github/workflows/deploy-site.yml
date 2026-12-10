@@ -6,8 +6,8 @@
 #              the indexer's public https:// base URL; unset or "off" builds a
 #              site that reads the chains over RPC only),
 #              CLOUDFLARE_PAGES_PROJECT (default: zkross)
-# Without the two secrets or VITE_RELAYER_URL the deploy job is skipped, not
-# failed, so a fork or a fresh clone keeps a green run.
+# Without the two secrets the deploy job is skipped, not failed, so a fork or
+# a fresh clone keeps a green run; with them, a missing VITE_RELAYER_URL fails.
 name: Deploy site
 
 on:
@@ -37,14 +37,15 @@ jobs:
       - name: Check the configuration
         id: check
         run: |
-          if [ "$HAS_CLOUDFLARE" != true ] || [ -z "$VITE_RELAYER_URL" ]; then
-            echo "::notice::Site deploy skipped: set the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets and the VITE_RELAYER_URL variable to enable it."
+          if [ "$HAS_CLOUDFLARE" != true ]; then
+            echo "::notice::Site deploy skipped: set the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets (and the VITE_RELAYER_URL variable) to enable it."
             echo "ready=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
-          # Set but wrong is a mistake to fix, not a reason to skip.
+          # With the secrets present, a missing or wrong variable is a mistake
+          # to fix, not a reason to skip.
           case "$VITE_RELAYER_URL" in
             https://*) ;;
-            *) echo "::error::VITE_RELAYER_URL must start with https:// (an https site cannot call an http relayer)."; exit 1 ;;
+            *) echo "::error::Set the VITE_RELAYER_URL variable to the relayer's https:// address (an https site cannot call an http relayer)."; exit 1 ;;
           esac
           case "$VITE_INDEXER_URL" in
             ""|off) echo "::notice::VITE_INDEXER_URL is not set: the site reads the chains over RPC only." ;;

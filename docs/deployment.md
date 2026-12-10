@@ -33,10 +33,12 @@ into it, so changing either variable takes effect at the next site deploy
   installed, the indexer's `/v1/status`.
 
 Each workflow first runs a `config` job that checks its settings. **When the
-secrets or required variables are absent, the deploy job is skipped (with a
-notice), not failed**, so forks and a repository without deployment
-credentials keep a green run. A variable that is set but malformed (a relayer
-or indexer URL that is not `https://`) fails the run: that is a mistake to fix.
+secrets are absent, the deploy job is skipped (with a notice), not failed**,
+so forks and a repository without deployment credentials keep a green run.
+Once the secrets are there, a missing or malformed variable (a relayer or
+indexer URL that is not `https://`, a missing `VITE_RELAYER_URL`) fails the
+run: that is a mistake to fix. The service deploy treats `VM_HOST` and
+`VM_USER` like its secret: without all three it is skipped.
 
 ## Secrets and variables
 
@@ -80,7 +82,11 @@ fixed address, so the indexer can move without touching the workflows:
 
    This installs a `zkross-indexer` systemd unit (bound to `127.0.0.1:8790`,
    CORS limited to the site, rate limit behind the proxy) and serves it with
-   the same Caddy as the relayer at `https://<relayer host>/indexer`. Copying
+   the same Caddy as the relayer at `https://<relayer host>/indexer`. Its
+   settings, including `SEPOLIA_RPC_URL` and `ZKROSS_STELLAR_ARCHIVE_URL`
+   from the VM's `.env`, go to `/etc/zkross/indexer.env` (root, mode 0600),
+   since the RPC URL may embed an API key. Later runs of the script keep the
+   indexer installed. Copying
    the Mac's database to the path in `ZKROSS_INDEXER_DB` (default
    `services/indexer/data/indexer.sqlite`) skips the first backfill. Set
    `VITE_INDEXER_URL=https://<relayer host>/indexer` and redeploy the site;

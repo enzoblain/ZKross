@@ -393,8 +393,7 @@ URL: [`docs/deployment.md`](docs/deployment.md).
 | `deploy-site.yml` | pushes to `main` | Builds the prover, circuits and site, publishes to Cloudflare Pages |
 | `deploy-service.yml` | pushes to `main` touching the services | SSHes to the VM: pulls `main`, `npm ci`, restarts the bridge service, and the refund attester and indexer when installed there |
 
-Each deploy is skipped, not failed, while its secrets and required variables
-are missing.
+Each deploy is skipped, not failed, while its secrets are missing.
 
 Set them up in **Settings → Secrets and variables → Actions**:
 
