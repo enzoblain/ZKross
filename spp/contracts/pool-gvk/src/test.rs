@@ -39,7 +39,7 @@ use soroban_utils::{
 };
 
 /// Number of levels for the ASP Membership Merkle tree in tests
-const ASP_MEMBERSHIP_LEVELS: u32 = 8;
+pub(crate) const ASP_MEMBERSHIP_LEVELS: u32 = 8;
 
 pub(crate) fn test_env() -> Env {
     #[cfg(miri)]
@@ -112,7 +112,7 @@ pub(crate) fn wasm_hash(contract: &Address) -> BytesN<32> {
 /// Deploys a contract running `contract`'s code; a natively registered contract
 /// fails the pool's code check. Mock auths first: the deployer authorizes the
 /// deploy.
-fn deploy_same_code(env: &Env, contract: &Address, args: impl ConstructorArgs) -> Address {
+pub(crate) fn deploy_same_code(env: &Env, contract: &Address, args: impl ConstructorArgs) -> Address {
     env.deployer()
         .with_address(Address::generate(env), [0u8; 32])
         .deploy_contract(ContractExecutable::Wasm(wasm_hash(contract)), args)

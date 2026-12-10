@@ -417,11 +417,18 @@ requests from forks run the CI but never deploy.
 ```sh
 cd apps/frontend && npm test                          # web app: flows with fake pools and prover
 cd contracts/ethereum && forge test                   # Ethereum pool and bridge
-cd spp && cargo test -p pool-gvk                      # Stellar pool and bridge
+npm run test:stellar                                  # Stellar pool and bridge, with the adversarial suite
 cd spp && cargo test -p circuits --release prove_bridge  # bridge circuits with real proofs
 cd services/bridge && npm test                        # relayer (needs the .env keys)
 npm run test:indexer                                  # indexer: ingestion on recorded ledgers, pages and logs; trees and API against recorded Sepolia roots
 ```
+
+The adversarial Stellar tests (`spp/contracts/pool-gvk/src/test_adversarial.rs`)
+are the cases of the threat model's test plan
+([`docs/security/threat-model.md`](docs/security/threat-model.md), section 8).
+The view-key and malformed-proof cases use real proofs committed in
+`test_adversarial_fixtures.rs`; `node scripts/security/soroban-proof-fixtures.mjs`
+regenerates them after a change to the circuits, the keys or the test pool.
 
 **End to end on the live testnets** (the bridge service must be running):
 
