@@ -4,7 +4,9 @@
 # The site is built here, not by Cloudflare: it needs the browser prover and
 # the circuit files (scripts/build/stage-zk.sh), which Cloudflare's build
 # machines cannot produce.
-#   VITE_RELAYER_URL=https://<relayer host> bash scripts/deploy/site.sh [project]
+#   VITE_RELAYER_URL=https://<relayer host> [VITE_INDEXER_URL=https://<indexer>] \
+#     bash scripts/deploy/site.sh [project]
+# Without VITE_INDEXER_URL the site reads the chains over RPC only.
 # The first run asks you to log in to Cloudflare (npx wrangler login) and
 # creates the Pages project (default name: zkross, site https://zkross.pages.dev
 # or a variant Cloudflare picks if the name is taken).
@@ -22,10 +24,15 @@ case "${VITE_RELAYER_URL:-}" in
   *) fail "VITE_RELAYER_URL must start with https:// (an https site cannot call an http relayer)." ;;
 esac
 
+case "${VITE_INDEXER_URL:-}" in
+  ""|off|https://*) ;;
+  *) fail "VITE_INDEXER_URL must start with https://, or be off or unset." ;;
+esac
+
 [ -f "$FRONT/public/zk/bridge_out.r1cs" ] || bash "$REPO/scripts/build/stage-zk.sh"
 
-echo "→ Building the site (relayer: $VITE_RELAYER_URL)…"
-(cd "$FRONT" && VITE_RELAYER_URL="$VITE_RELAYER_URL" npm run build >/dev/null)
+echo "→ Building the site (relayer: $VITE_RELAYER_URL, indexer: ${VITE_INDEXER_URL:-off})…"
+(cd "$FRONT" && VITE_RELAYER_URL="$VITE_RELAYER_URL" VITE_INDEXER_URL="${VITE_INDEXER_URL:-}" npm run build >/dev/null)
 
 big="$(find "$FRONT/dist" -type f -size +25M)"
 [ -z "$big" ] || fail "Cloudflare Pages refuses files over 25 MiB: $big"

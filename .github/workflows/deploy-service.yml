@@ -1,5 +1,8 @@
-# Updates the bridge service on the VM (set up once with
-# scripts/deploy/server-setup.sh) on every push to main that touches it.
+# Updates the services on the VM (set up once with
+# scripts/deploy/server-setup.sh) on every push to main that touches them:
+# the bridge service always, the refund attester and the indexer when their
+# systemd units are installed there (the indexer runs on the user's machine
+# for now; see docs/deployment.md).
 # The testnet keys stay in the VM's .env; GitHub only holds an SSH key.
 # Repository settings → Secrets and variables → Actions:
 #   secrets:   VM_SSH_KEY (a key dedicated to deploys), VM_KNOWN_HOSTS (lines
@@ -7,6 +10,7 @@
 #              without it the key the VM presents is trusted, with a warning)
 #   variables: VM_HOST, VM_USER (e.g. ubuntu), VM_REPO_DIR (default: ZKross,
 #              relative to the user's home)
+# Without VM_SSH_KEY, VM_HOST or VM_USER the deploy job is skipped, not failed.
 name: Deploy service
 
 on:
@@ -14,6 +18,7 @@ on:
     branches: [main]
     paths:
       - services/bridge/**
+      - services/indexer/**
       - apps/frontend/src/lib/abi/**
       - deployments.json
       - package.json
@@ -29,20 +34,36 @@ permissions:
   contents: read
 
 jobs:
+  # Secrets cannot be read in a job-level `if`: this job reads them and tells
+  # the deploy job whether to run.
+  config:
+    runs-on: ubuntu-latest
+    outputs:
+      ready: ${{ steps.check.outputs.ready }}
+    steps:
+      - name: Check the configuration
+        id: check
+        env:
+          HAS_KEY: ${{ secrets.VM_SSH_KEY != '' }}
+          VM_HOST: ${{ vars.VM_HOST }}
+          VM_USER: ${{ vars.VM_USER }}
+        run: |
+          if [ "$HAS_KEY" != true ] || [ -z "$VM_HOST" ] || [ -z "$VM_USER" ]; then
+            echo "::notice::Service deploy skipped: set the VM_SSH_KEY secret and the VM_HOST and VM_USER variables to enable it."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
   deploy:
+    needs: config
+    if: needs.config.outputs.ready == 'true'
     runs-on: ubuntu-latest
     env:
       VM_HOST: ${{ vars.VM_HOST }}
       VM_USER: ${{ vars.VM_USER }}
       VM_REPO_DIR: ${{ vars.VM_REPO_DIR || 'ZKross' }}
     steps:
-      - name: Check the configuration
-        env:
-          HAS_KEY: ${{ secrets.VM_SSH_KEY != '' }}
-        run: |
-          if [ "$HAS_KEY" != true ] || [ -z "$VM_HOST" ] || [ -z "$VM_USER" ]; then
-            echo "::error::Set the VM_SSH_KEY secret and the VM_HOST and VM_USER variables."; exit 1
-          fi
       - name: SSH key
         env:
           VM_SSH_KEY: ${{ secrets.VM_SSH_KEY }}
@@ -80,10 +101,22 @@ jobs:
           if systemctl cat zkross-refund-attester >/dev/null 2>&1; then
             sudo systemctl restart zkross-refund-attester
           fi
-          for _ in $(seq 1 30); do
-            curl -fsS http://127.0.0.1:8788/health >/dev/null 2>&1 && { echo "relayer is up"; exit 0; }
-            sleep 2
-          done
-          echo "the relayer did not come back: journalctl -u zkross-bridge -n 50" >&2
-          exit 1
+          # Optional until the indexer moves to the VM (ZKROSS_SETUP_INDEXER=1
+          # in server-setup.sh); it resumes from its database cursors.
+          indexer=0
+          if systemctl cat zkross-indexer >/dev/null 2>&1; then
+            sudo systemctl restart zkross-indexer
+            indexer=1
+          fi
+          up() { for _ in $(seq 1 30); do curl -fsS "$1" >/dev/null 2>&1 && return 0; sleep 2; done; return 1; }
+          up http://127.0.0.1:8788/health ||
+            { echo "the relayer did not come back: journalctl -u zkross-bridge -n 50" >&2; exit 1; }
+          echo "relayer is up"
+          if [ "$indexer" = 1 ]; then
+            # The API answers as soon as it starts; /health turns 503 only
+            # when ingestion stalls, so /v1/status is what proves it is up.
+            up http://127.0.0.1:8790/v1/status ||
+              { echo "the indexer did not come back: journalctl -u zkross-indexer -n 50" >&2; exit 1; }
+            echo "indexer is up"
+          fi
           EOF
