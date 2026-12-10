@@ -400,24 +400,36 @@ indexer never learns which notes belong to whom.
 
 ### Example answers
 
-From the Sepolia pool at block 12,304,622 (values shortened with `…`).
+Real answers of a local run on 2026-12-09 and 10 (long values shortened with `…`).
+The Stellar side was still reading the data lake, so its check had not run
+yet.
 
 `GET /v1/status`:
 
 ```json
 {
   "stellar": {
-    "indexedTo": { "ledger": 6160123, "time": 1765316400000 },
-    "head": 6160124, "lag": 1, "verified": true, "verifiedAt": 1765316401000,
-    "check": {
-      "verified": true, "at": 6160123, "time": 1765316401000,
-      "notes": { "count": 64, "root": "0x…", "known": true, "gap": null },
-      "outbox": { "count": 20, "root": "0x163d…7bcf", "poolCount": 20, "poolRoot": "0x163d…7bcf", "match": true, "gap": null }
-    },
-    "checkError": null, "reorgs": 0, "notes": 64, "bridgeOuts": 10, "events": 180,
-    "source": "rpc", "stalled": false, "lastError": null
+    "indexedTo": { "ledger": 5821957, "time": 1796880567514 },
+    "head": 6171382, "lag": 349425, "verified": null, "verifiedAt": null,
+    "check": null, "checkError": null, "reorgs": 0,
+    "notes": 82, "bridgeOuts": 10, "events": 178,
+    "source": "data-lake", "stalled": false, "lastError": null
   },
-  "ethereum": { "indexedTo": { "ledger": 12304622, "time": 1765316398000 }, "head": 12304623, "lag": 1, "verified": true, "…": "…" }
+  "ethereum": {
+    "indexedTo": { "ledger": 12304750, "time": 1796852169329 },
+    "head": 12304750, "lag": 0, "verified": true, "verifiedAt": 1796852170167,
+    "check": {
+      "verified": true, "at": 12304750, "time": 1796852170167,
+      "notes": { "count": 108, "root": "0x0f06e5209e96ab45477dc890bce3dbaa7e9c16bfa7952c4d34de246c2d02b263", "known": true, "gap": null },
+      "outbox": {
+        "count": 36, "root": "0x2e23bdb0d404acd3b449a6487215ccaf7e20099292c956973d404ae3dd1f379d",
+        "poolCount": 36, "poolRoot": "0x2e23bdb0d404acd3b449a6487215ccaf7e20099292c956973d404ae3dd1f379d",
+        "match": true, "gap": null
+      }
+    },
+    "checkError": null, "reorgs": 0, "notes": 108, "bridgeOuts": 18, "events": 234,
+    "source": "rpc", "stalled": false, "lastError": null
+  }
 }
 ```
 
@@ -426,13 +438,14 @@ From the Sepolia pool at block 12,304,622 (values shortened with `…`).
 ```json
 {
   "items": [{
-    "seq": 1, "index": 0,
+    "seq": 3, "index": 0,
     "commitment": "0x058d3279eeff9a08194492a8c49c8dd48a3639250888a494e3e5b2ee0ad82240",
-    "encryptedOutput": "0x…", "gvkCiphertext": { "rx": "0x…", "ry": "0x…", "c1": "0x…", "c2": "0x…", "c3": "0x…" },
-    "txHash": "0x…", "ledger": 11994683
+    "encryptedOutput": "0x07…",
+    "gvkCiphertext": { "rx": "0x0b6d…e01a", "ry": "0x0277…56a5", "c1": "0x22c2…00c6", "c2": "0x0c15…0f2c", "c3": "0x017f…ecb4" },
+    "txHash": "0x5e78034a043807440cffa4003b60a4b90eeafe8c00b2e9287ee748d38af931ac", "ledger": 11994690
   }],
-  "next": 1,
-  "indexedTo": { "ledger": 12304622, "time": 1765316398000 }
+  "next": 3,
+  "indexedTo": { "ledger": 12304750, "time": 1796852169329 }
 }
 ```
 
@@ -441,46 +454,80 @@ From the Sepolia pool at block 12,304,622 (values shortened with `…`).
 ```json
 {
   "items": [{
-    "seq": 7, "bridgeMessage": "0x1fed71498d8997558f56a8b906ffc66a681342181c062060d10c02774801abe6", "outboxIndex": 0,
-    "deadlineBucket": "493000", "refundCommitment": "0x…", "encryptedRefund": "0x…", "encryptedBridgeMessage": "0x…",
-    "refundCiphertext": { "rx": "0x…", "…": "…" }, "bridgeCiphertext": { "rx": "0x…", "…": "…" },
-    "txHash": "0x…", "ledger": 11994990
+    "seq": 25,
+    "bridgeMessage": "0x1fed71498d8997558f56a8b906ffc66a681342181c062060d10c02774801abe6", "outboxIndex": 0,
+    "deadlineBucket": "498055",
+    "refundCommitment": "0x0a975d05bc5e2930d9df283c80a2e3a90e6c9351e62c0549587c1360fcb90f2d",
+    "encryptedRefund": "0x05…", "encryptedBridgeMessage": "0x06…",
+    "refundCiphertext": { "rx": "0x2adf…2a1d", "ry": "0x000d…78bb", "c1": "0x2787…8617", "c2": "0x1b33…29d0", "c3": "0x215e…6396" },
+    "bridgeCiphertext": { "rx": "0x1f8a…6373", "ry": "0x0eda…eabc", "c1": "0x1e8d…1286", "c2": "0x14a7…64d3", "c3": "0x1787…ab52" },
+    "txHash": "0x914bb9a3dbddda4a8477f8180934b2535b387fbaf4276442b95f90ad1da8cb6b", "ledger": 11994696
   }],
-  "next": 7,
-  "indexedTo": { "ledger": 12304622, "time": 1765316398000 }
+  "next": 25,
+  "indexedTo": { "ledger": 12304750, "time": 1796852169329 }
 }
 ```
 
-`GET /v1/ethereum/events?limit=1` and `GET /v1/ethereum/transactions?limit=1`:
+`GET /v1/ethereum/events?limit=1`:
 
 ```json
-{ "items": [{ "seq": 1, "id": "11994683-12-80", "ledger": 11994683, "txHash": "0x…", "time": 1765100000000,
-  "name": "new_commitment", "data": { "commitment": "0x058d…2240", "index": 0, "encrypted_output": "0x…", "gvk_ciphertext": { "…": "…" } } }],
-  "next": 1, "indexedTo": { "ledger": 12304622, "time": 1765316398000 } }
+{
+  "items": [{
+    "seq": 1, "id": "11994683-20-20", "ledger": 11994683,
+    "txHash": "0x34c999ffde1cc462233d55da0982cf0f9da19cd2394c30789ac0b3a315dbb53d", "time": 1792977792000,
+    "name": "liquidity_added", "data": { "from": "0xd044d13f2876Eea4DC1FD01fc44ea67c0b4989Fb", "amount": "20000000" }
+  }],
+  "next": 1,
+  "indexedTo": { "ledger": 12304750, "time": 1796852169329 }
+}
 ```
 
+`GET /v1/ethereum/transactions?limit=1`:
+
 ```json
-{ "items": [{ "seq": 1, "hash": "0x…", "ledger": 11994683, "time": 1765100000000, "sender": "0x…",
-  "usdc": [{ "from": "0x…", "to": "0x…", "amount": "1000000" }], "events": [{ "seq": 1, "name": "new_commitment", "…": "…" }] }],
-  "next": 1, "indexedTo": { "ledger": 12304622, "time": 1765316398000 } }
+{
+  "items": [{
+    "seq": 1, "hash": "0x34c999ffde1cc462233d55da0982cf0f9da19cd2394c30789ac0b3a315dbb53d",
+    "ledger": 11994683, "time": 1792977792000, "sender": "0xd044d13f2876eea4dc1fd01fc44ea67c0b4989fb",
+    "usdc": [{ "from": "0xd044d13f2876Eea4DC1FD01fc44ea67c0b4989Fb", "to": "0xD8fbbCEeeeFb17a6970Eb7e920efb57fFDEe36F6", "amount": "20000000" }],
+    "events": [{ "seq": 1, "id": "11994683-20-20", "name": "liquidity_added", "…": "as in /events" }]
+  }],
+  "next": 1,
+  "indexedTo": { "ledger": 12304750, "time": 1796852169329 }
+}
 ```
 
 `GET /v1/ethereum/trees/notes`:
 
 ```json
-{ "count": 108, "root": "0x0f06e5209e96ab45477dc890bce3dbaa7e9c16bfa7952c4d34de246c2d02b263",
-  "leaves": ["0x058d…2240", "0x29a5…a55c", "…"], "indexedTo": { "ledger": 12304622, "time": 1765316398000 } }
+{
+  "count": 108,
+  "root": "0x0f06e5209e96ab45477dc890bce3dbaa7e9c16bfa7952c4d34de246c2d02b263",
+  "leaves": ["0x058d3279eeff9a08194492a8c49c8dd48a3639250888a494e3e5b2ee0ad82240", "0x29a537d71907702995ef4d87e8dee0b45302ddbeaa422cabe7f516920e27a55c", "… 108 in all"],
+  "indexedTo": { "ledger": 12306866, "time": 1796879182095 }
+}
 ```
 
 `GET /v1/ethereum/trees/outbox/paths/0`:
 
 ```json
-{ "index": 0, "leaf": "0x1fed71498d8997558f56a8b906ffc66a681342181c062060d10c02774801abe6",
-  "root": "0x2e23bdb0d404acd3b449a6487215ccaf7e20099292c956973d404ae3dd1f379d", "count": 36,
-  "siblings": ["0x0000…0000", "0x…", "… 20 in all"], "indexedTo": { "ledger": 12304622, "time": 1765316398000 } }
+{
+  "index": 0,
+  "leaf": "0x1fed71498d8997558f56a8b906ffc66a681342181c062060d10c02774801abe6",
+  "root": "0x2e23bdb0d404acd3b449a6487215ccaf7e20099292c956973d404ae3dd1f379d",
+  "count": 36,
+  "siblings": [
+    "0x0000000000000000000000000000000000000000000000000000000000000000",
+    "0x2a8045f44f943c4ca0b1c8b71ff475b10921258d2806a1fc4e169b70a51156e0",
+    "0x2eaf468d997dacb4dbf2eb22133ec2e7b6a450a672cf7b06774284c6d30909f9",
+    "… 20 in all"
+  ],
+  "indexedTo": { "ledger": 12306866, "time": 1796879182095 }
+}
 ```
 
-`GET /v1/stellar/liquidity`: `{ "total": "30000000", "indexedTo": { "ledger": 6160123, "time": 1765316400000 } }`
+`GET /v1/ethereum/liquidity`:
+`{ "total": "20000000", "indexedTo": { "ledger": 12304750, "time": 1796852169329 } }`
 
 `GET /health`: `{ "ok": true }`, or HTTP 503
 `{ "error": "no ingestion step finished in the last 2 minutes: stellar" }`.
