@@ -322,6 +322,9 @@ npm start
 - **Pool reads.** The services read the Stellar pool by simulating as the
   CLI identity `zkross-reader` (`ZKROSS_STELLAR_READER_IDENTITY`), an account
   with no pool role created by `create-accounts.sh`, never as the pool admin.
+  On a server whose `.env` has no `STELLAR_READER_SECRET`, `server-setup.sh`
+  uses the root poster's key for it (harmless for simulations, but then the
+  reader does have a role). Empty variables in `.env` count as unset.
 - **Root poster.** Copies each outbox root to the other chain, reading Sepolia
   at the block `ZKROSS_ETH_ROOT_BLOCK` names: `finalized` (default, about 15
   minutes, can't be reorged away), `safe` (about 7 to 12 minutes) or a number
