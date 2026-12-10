@@ -38,7 +38,7 @@ enum StrictKey {
 #[contract]
 pub struct StrictVerifier;
 
-fn strict_key(env: &Env, proof: &Groth16Proof, inputs: &Vec<Bn254Fr>) -> BytesN<32> {
+pub(crate) fn strict_key(env: &Env, proof: &Groth16Proof, inputs: &Vec<Bn254Fr>) -> BytesN<32> {
     let mut b = proof.clone().to_xdr(env);
     b.append(&inputs.clone().to_xdr(env));
     env.crypto().keccak256(&b).into()
@@ -57,25 +57,25 @@ impl StrictVerifier {
 
 // ========== Fixture ==========
 
-const SEPOLIA: u32 = 11_155_111;
+pub(crate) const SEPOLIA: u32 = 11_155_111;
 /// SPEC.md B2: chain_id of Stellar testnet.
-const STELLAR_TESTNET: u128 = 33_353_711_811_639_397_682;
-const TESTNET_PASSPHRASE: &[u8] = b"Test SDF Network ; September 2015";
-const NOW: u64 = 1_760_000_000;
+pub(crate) const STELLAR_TESTNET: u128 = 33_353_711_811_639_397_682;
+pub(crate) const TESTNET_PASSPHRASE: &[u8] = b"Test SDF Network ; September 2015";
+pub(crate) const NOW: u64 = 1_760_000_000;
 
-struct Ctx {
-    env: Env,
-    pool: PoolGvkContractClient<'static>,
-    token: Address,
-    admin: Address,
-    poster: Address,
-    transact_v: Address,
-    out_v: Address,
-    in_v: Address,
-    attester: SigningKey,
+pub(crate) struct Ctx {
+    pub(crate) env: Env,
+    pub(crate) pool: PoolGvkContractClient<'static>,
+    pub(crate) token: Address,
+    pub(crate) admin: Address,
+    pub(crate) poster: Address,
+    pub(crate) transact_v: Address,
+    pub(crate) out_v: Address,
+    pub(crate) in_v: Address,
+    pub(crate) attester: SigningKey,
 }
 
-fn eth_address(env: &Env, sk: &SigningKey) -> BytesN<20> {
+pub(crate) fn eth_address(env: &Env, sk: &SigningKey) -> BytesN<20> {
     let point = sk.verifying_key().to_encoded_point(false);
     let hashed = env.crypto().keccak256(&Bytes::from_slice(env, &point.as_bytes()[1..])).to_array();
     let mut a = [0u8; 20];
@@ -83,11 +83,11 @@ fn eth_address(env: &Env, sk: &SigningKey) -> BytesN<20> {
     BytesN::from_array(env, &a)
 }
 
-fn attester_key(seed: u8) -> SigningKey {
+pub(crate) fn attester_key(seed: u8) -> SigningKey {
     SigningKey::from_bytes(&[seed; 32].into()).expect("valid test key")
 }
 
-fn deploy_pool(env: &Env) -> (PoolGvkContractClient<'static>, Address, Address, Address) {
+pub(crate) fn deploy_pool(env: &Env) -> (PoolGvkContractClient<'static>, Address, Address, Address) {
     let mut setup = setup_test_contracts(env);
     setup.token = env.register_stellar_asset_contract_v2(setup.admin.clone()).address();
     let transact_v = env.register(StrictVerifier, ());
@@ -112,7 +112,7 @@ fn deploy_pool(env: &Env) -> (PoolGvkContractClient<'static>, Address, Address, 
     (PoolGvkContractClient::new(env, &pool_id), setup.token, setup.admin, transact_v)
 }
 
-fn config(env: &Env, poster: &Address, attester: &SigningKey, out_v: &Address, in_v: &Address) -> BridgeConfig {
+pub(crate) fn config(env: &Env, poster: &Address, attester: &SigningKey, out_v: &Address, in_v: &Address) -> BridgeConfig {
     BridgeConfig {
         root_poster: poster.clone(),
         attester: eth_address(env, attester),
@@ -123,7 +123,7 @@ fn config(env: &Env, poster: &Address, attester: &SigningKey, out_v: &Address, i
     }
 }
 
-fn ctx() -> Ctx {
+pub(crate) fn ctx() -> Ctx {
     let env = test_env();
     env.mock_all_auths();
     env.ledger().set_timestamp(NOW);
@@ -138,11 +138,11 @@ fn ctx() -> Ctx {
     Ctx { env, pool, token, admin, poster, transact_v, out_v, in_v, attester }
 }
 
-fn u(env: &Env, v: u64) -> U256 {
+pub(crate) fn u(env: &Env, v: u64) -> U256 {
     U256::from_u128(env, u128::from(v))
 }
 
-fn ct(env: &Env, base: u32) -> GvkCiphertext {
+pub(crate) fn ct(env: &Env, base: u32) -> GvkCiphertext {
     GvkCiphertext {
         r: BabyJubJubPoint { x: U256::from_u32(env, base), y: U256::from_u32(env, base + 1) },
         c1: U256::from_u32(env, base + 2),
@@ -151,7 +151,7 @@ fn ct(env: &Env, base: u32) -> GvkCiphertext {
     }
 }
 
-fn cts(env: &Env, n: u32, base: u32) -> Vec<GvkCiphertext> {
+pub(crate) fn cts(env: &Env, n: u32, base: u32) -> Vec<GvkCiphertext> {
     let mut v = Vec::new(env);
     for i in 0..n {
         v.push_back(ct(env, base + 10 * i));
@@ -159,11 +159,11 @@ fn cts(env: &Env, n: u32, base: u32) -> Vec<GvkCiphertext> {
     v
 }
 
-fn hour(env: &Env) -> u64 {
+pub(crate) fn hour(env: &Env) -> u64 {
     env.ledger().timestamp() / 3600
 }
 
-fn out_ext(env: &Env) -> BridgeOutExtData {
+pub(crate) fn out_ext(env: &Env) -> BridgeOutExtData {
     BridgeOutExtData {
         encrypted_output0: Bytes::from_slice(env, &[0xc0]),
         encrypted_output1: Bytes::from_slice(env, &[0xc1]),
@@ -172,11 +172,11 @@ fn out_ext(env: &Env) -> BridgeOutExtData {
     }
 }
 
-fn in_ext(env: &Env) -> BridgeInExtData {
+pub(crate) fn in_ext(env: &Env) -> BridgeInExtData {
     BridgeInExtData { encrypted_output0: Bytes::from_slice(env, &[0xd0]), encrypted_output1: Bytes::from_slice(env, &[0xd1]) }
 }
 
-fn mk_out(c: &Ctx, n0: u32, n1: u32, msg: &U256) -> (BridgeOutProof, BridgeOutExtData) {
+pub(crate) fn mk_out(c: &Ctx, n0: u32, n1: u32, msg: &U256) -> (BridgeOutProof, BridgeOutExtData) {
     let env = &c.env;
     let ext = out_ext(env);
     let p = BridgeOutProof {
@@ -194,7 +194,7 @@ fn mk_out(c: &Ctx, n0: u32, n1: u32, msg: &U256) -> (BridgeOutProof, BridgeOutEx
     (p, ext)
 }
 
-fn mk_in(c: &Ctx, claim: u32, root: &U256) -> (BridgeInProof, BridgeInExtData) {
+pub(crate) fn mk_in(c: &Ctx, claim: u32, root: &U256) -> (BridgeInProof, BridgeInExtData) {
     let env = &c.env;
     let ext = in_ext(env);
     let p = BridgeInProof {
@@ -211,29 +211,29 @@ fn mk_in(c: &Ctx, claim: u32, root: &U256) -> (BridgeInProof, BridgeInExtData) {
 }
 
 #[derive(Clone)]
-struct Pub {
-    d: (u32, u32),
-    scale: u32,
-    asset: u32,
-    src: U256,
-    dst: U256,
+pub(crate) struct Pub {
+    pub(crate) d: (u32, u32),
+    pub(crate) scale: u32,
+    pub(crate) asset: u32,
+    pub(crate) src: U256,
+    pub(crate) dst: U256,
 }
 
-fn out_pub(env: &Env) -> Pub {
+pub(crate) fn out_pub(env: &Env) -> Pub {
     Pub { d: (1, 2), scale: 10, asset: 1, src: U256::from_u128(env, STELLAR_TESTNET), dst: U256::from_u32(env, SEPOLIA) }
 }
 
-fn in_pub(env: &Env) -> Pub {
+pub(crate) fn in_pub(env: &Env) -> Pub {
     Pub { d: (1, 2), scale: 10, asset: 1, src: U256::from_u32(env, SEPOLIA), dst: U256::from_u128(env, STELLAR_TESTNET) }
 }
 
-fn f(env: &Env, v: &U256) -> Bn254Fr {
+pub(crate) fn f(env: &Env, v: &U256) -> Bn254Fr {
     let mut b = [0u8; 32];
     v.to_be_bytes().copy_into_slice(&mut b);
     Bn254Fr::from_bytes(BytesN::from_array(env, &b))
 }
 
-fn field_major(env: &Env, out: &mut Vec<Bn254Fr>, cts: &Vec<GvkCiphertext>) {
+pub(crate) fn field_major(env: &Env, out: &mut Vec<Bn254Fr>, cts: &Vec<GvkCiphertext>) {
     for c in cts.iter() {
         out.push_back(f(env, &c.r.x));
         out.push_back(f(env, &c.r.y));
@@ -249,12 +249,12 @@ fn field_major(env: &Env, out: &mut Vec<Bn254Fr>, cts: &Vec<GvkCiphertext>) {
     }
 }
 
-fn bytes_u256(env: &Env, b: &BytesN<32>) -> U256 {
+pub(crate) fn bytes_u256(env: &Env, b: &BytesN<32>) -> U256 {
     U256::from_be_bytes(env, &Bytes::from(b.clone()))
 }
 
 /// SPEC.md B8 `bridge_out` public signals, built independently.
-fn out_inputs(env: &Env, p: &BridgeOutProof, q: &Pub) -> Vec<Bn254Fr> {
+pub(crate) fn out_inputs(env: &Env, p: &BridgeOutProof, q: &Pub) -> Vec<Bn254Fr> {
     let mut v = Vec::new(env);
     field_major(env, &mut v, &p.ciphertexts);
     let ext = bytes_u256(env, &p.ext_data_hash);
@@ -282,7 +282,7 @@ fn out_inputs(env: &Env, p: &BridgeOutProof, q: &Pub) -> Vec<Bn254Fr> {
 }
 
 /// SPEC.md B8 `bridge_in` public signals, built independently.
-fn in_inputs(env: &Env, p: &BridgeInProof, q: &Pub) -> Vec<Bn254Fr> {
+pub(crate) fn in_inputs(env: &Env, p: &BridgeInProof, q: &Pub) -> Vec<Bn254Fr> {
     let mut v = Vec::new(env);
     field_major(env, &mut v, &p.ciphertexts);
     let ext = bytes_u256(env, &p.ext_data_hash);
@@ -307,30 +307,30 @@ fn in_inputs(env: &Env, p: &BridgeInProof, q: &Pub) -> Vec<Bn254Fr> {
     v
 }
 
-fn accept_out(c: &Ctx, p: &BridgeOutProof) {
+pub(crate) fn accept_out(c: &Ctx, p: &BridgeOutProof) {
     StrictVerifierClient::new(&c.env, &c.out_v).expect(&p.proof, &out_inputs(&c.env, p, &out_pub(&c.env)));
 }
 
-fn accept_in(c: &Ctx, p: &BridgeInProof) {
+pub(crate) fn accept_in(c: &Ctx, p: &BridgeInProof) {
     StrictVerifierClient::new(&c.env, &c.in_v).expect(&p.proof, &in_inputs(&c.env, p, &in_pub(&c.env)));
 }
 
-fn do_out(c: &Ctx, n0: u32, n1: u32, msg: &U256) -> BridgeOutProof {
+pub(crate) fn do_out(c: &Ctx, n0: u32, n1: u32, msg: &U256) -> BridgeOutProof {
     let (p, ext) = mk_out(c, n0, n1, msg);
     accept_out(c, &p);
     c.pool.bridge_out(&p, &ext, &Address::generate(&c.env));
     p
 }
 
-fn remote_root(env: &Env) -> U256 {
+pub(crate) fn remote_root(env: &Env) -> U256 {
     U256::from_u32(env, 0xAAAA)
 }
 
-fn post(c: &Ctx, root: &U256) {
+pub(crate) fn post(c: &Ctx, root: &U256) {
     c.pool.post_remote_root(root);
 }
 
-fn sign(c: &Ctx, sk: &SigningKey, pool: &PoolGvkContractClient, msg: &U256, status: u32) -> BytesN<65> {
+pub(crate) fn sign(c: &Ctx, sk: &SigningKey, pool: &PoolGvkContractClient, msg: &U256, status: u32) -> BytesN<65> {
     let digest = pool.attestation_digest(msg, &status).to_array();
     let (sig, recid) = sk.sign_prehash_recoverable(&digest).expect("sign");
     let (sig, recid) = match sig.normalize_s() {
@@ -343,11 +343,11 @@ fn sign(c: &Ctx, sk: &SigningKey, pool: &PoolGvkContractClient, msg: &U256, stat
     BytesN::from_array(&c.env, &out)
 }
 
-fn to_settle_time(c: &Ctx, bucket: u64) {
+pub(crate) fn to_settle_time(c: &Ctx, bucket: u64) {
     c.env.ledger().set_timestamp(bucket * 3600 + 3600);
 }
 
-fn err<T>(r: Result<Result<T, soroban_sdk::ConversionError>, Result<Error, soroban_sdk::InvokeError>>) -> Error {
+pub(crate) fn err<T>(r: Result<Result<T, soroban_sdk::ConversionError>, Result<Error, soroban_sdk::InvokeError>>) -> Error {
     match r {
         Err(Ok(e)) => e,
         Err(Err(e)) => panic!("expected a pool error, got {e:?}"),
@@ -555,7 +555,7 @@ fn bridge_out_spends_and_appends_to_the_outbox_like_spp_and_ethereum() {
     assert_eq!(m.refund_commitment, U256::from_u32(&c.env, 0x13));
 }
 
-fn hex32(s: &str) -> [u8; 32] {
+pub(crate) fn hex32(s: &str) -> [u8; 32] {
     let mut b = [0u8; 32];
     for (i, byte) in b.iter_mut().enumerate() {
         *byte = u8::from_str_radix(&s[2 * i..2 * i + 2], 16).expect("hex");
@@ -1173,4 +1173,178 @@ fn bridge_calls_fit_soroban_limits_with_a_real_pairing_check() {
     std::println!("bridge_out: {out_cpu} cpu instructions, {out_mem} bytes; bridge_in: {in_cpu} cpu, {in_mem} bytes");
     assert!(out_cpu < 100_000_000 && in_cpu < 100_000_000, "within the 100M instruction limit");
     assert!(out_mem < 41_943_040 && in_mem < 41_943_040, "within the 40 MB memory limit");
+}
+
+// ========== Resource-cost report (task 2.5) ==========
+
+/// Prints one `COSTREPORT|...` line for the last invocation: the host's
+/// simulated CPU instructions, memory and ledger footprint. `scripts/security/
+/// resource-costs.mjs` turns these lines into `docs/security/resource-costs.md`.
+fn cost_line(env: &Env, entrypoint: &str, verifier: &str, args_xdr_bytes: u32) {
+    let r = env.cost_estimate().resources();
+    std::println!(
+        "COSTREPORT|{entrypoint}|{verifier}|{}|{}|{}|{}|{}|{}|{}|{args_xdr_bytes}",
+        r.instructions,
+        r.mem_bytes,
+        r.memory_read_entries + r.disk_read_entries,
+        r.write_entries,
+        r.disk_read_bytes,
+        r.write_bytes,
+        r.contract_events_size_bytes,
+    );
+}
+
+/// Measures every state-changing entrypoint of the pool, one invocation each.
+/// `transact`, `bridge_out` and `bridge_in` run a real BN254 Groth16 pairing
+/// check over the real public-input count; the others have no verifier.
+/// Run with `--ignored --nocapture`; it asserts nothing about the numbers.
+#[test]
+#[ignore = "report generator: run through scripts/security/resource-costs.mjs"]
+fn resource_cost_report() {
+    // Entrypoints without a verifier.
+    {
+        let env = test_env();
+        env.mock_all_auths();
+        env.ledger().set_timestamp(NOW);
+        env.ledger().set_network_id(env.crypto().sha256(&Bytes::from_slice(&env, TESTNET_PASSPHRASE)).to_array());
+        let (pool, token, admin, _) = deploy_pool(&env);
+        let out_v = env.register(StrictVerifier, ());
+        let in_v = env.register(StrictVerifier, ());
+        let poster = Address::generate(&env);
+        let attester = attester_key(7);
+        pool.init_bridge(&config(&env, &poster, &attester, &out_v, &in_v));
+        cost_line(&env, "init_bridge", "none", 0);
+        pool.post_remote_root(&remote_root(&env));
+        cost_line(&env, "post_remote_root", "none", 0);
+        StellarAssetClient::new(&env, &token).mint(&admin, &50_000_000);
+        pool.add_liquidity(&50_000_000);
+        cost_line(&env, "add_liquidity", "none", 0);
+    }
+    // finalize and refund settle a pending message (the signature check is the
+    // cost; the verifier only matters for the bridge_out that creates it).
+    for (name, status) in [("finalize", 2u32), ("refund", 1u32)] {
+        let c = ctx();
+        let msg = U256::from_u32(&c.env, 0xC);
+        let p = do_out(&c, 1, 2, &msg);
+        to_settle_time(&c, p.deadline_bucket);
+        let att = sign(&c, &c.attester, &c.pool, &msg, status);
+        if status == 2 {
+            c.pool.finalize(&msg, &att);
+        } else {
+            c.pool.refund(&msg, &att);
+        }
+        cost_line(&c.env, name, "none", 0);
+    }
+
+    // transact, bridge_out and bridge_in with a real Groth16 verification.
+    let env = test_env();
+    env.mock_all_auths();
+    env.ledger().set_timestamp(NOW);
+    env.ledger().set_network_id(env.crypto().sha256(&Bytes::from_slice(&env, TESTNET_PASSPHRASE)).to_array());
+    env.cost_estimate().budget().reset_unlimited();
+    let (pool, ..) = deploy_pool(&env);
+    let setup = setup_test_contracts(&env);
+    let token = env.register_stellar_asset_contract_v2(setup.admin.clone()).address();
+    // A second pool whose transact verifier is a TestVerifier; its vk is
+    // replaced once the proof's public inputs are known (they depend on the
+    // pool address through the external-data hash).
+    let tv_dummy = groth16_fixture_for(&env, &[ArkFr::from(1u64)]).0;
+    let transact_v = env.register(TestVerifier, (tv_dummy,));
+    let tpool_id = env.register(
+        PoolGvkContract,
+        (
+            setup.admin.clone(),
+            token.clone(),
+            transact_v.clone(),
+            setup.asp_membership_address.clone(),
+            setup.asp_non_membership_address.clone(),
+            wasm_hash(&setup.asp_membership_address),
+            wasm_hash(&setup.asp_non_membership_address),
+            U256::from_u128(&env, 1_000_000_000),
+            10u32,
+            0u32,
+            String::from_str(&env, KDF_DOMAIN),
+            mk_point(&env, 1, 2),
+            TRACEABLE,
+        ),
+    );
+    let tpool = PoolGvkContractClient::new(&env, &tpool_id);
+    let ext = ExtData {
+        recipient: Address::generate(&env),
+        ext_amount: I256::from_i32(&env, 0),
+        encrypted_output0: Bytes::new(&env),
+        encrypted_output1: Bytes::new(&env),
+    };
+    let tp = Proof {
+        proof: mk_mock_groth16_proof(&env),
+        root: tpool.get_root(),
+        input_nullifiers: soroban_sdk::vec![&env, U256::from_u32(&env, 0x99), U256::from_u32(&env, 0x9A)],
+        output_commitment0: U256::from_u32(&env, 0x31),
+        output_commitment1: U256::from_u32(&env, 0x32),
+        public_amount: U256::from_u32(&env, 0),
+        ext_data_hash: tpool.hash_ext_data(&ext),
+        asp_membership_root: U256::from_u32(&env, 0),
+        asp_non_membership_root: U256::from_u32(&env, 0),
+        output_gvk_ciphertexts: cts(&env, 2, 300),
+        input_gvk_ciphertexts: cts(&env, 2, 400),
+    };
+    let mut ti = Vec::new(&env);
+    let mut all = tp.input_gvk_ciphertexts.clone();
+    all.append(&tp.output_gvk_ciphertexts);
+    field_major(&env, &mut ti, &all);
+    let eh = bytes_u256(&env, &tp.ext_data_hash);
+    for x in [U256::from_u32(&env, 1), U256::from_u32(&env, 2), eh.clone(), tp.root.clone(), tp.public_amount.clone(), eh] {
+        ti.push_back(f(&env, &x));
+    }
+    for n in tp.input_nullifiers.iter() {
+        ti.push_back(f(&env, &n));
+    }
+    ti.push_back(f(&env, &tp.output_commitment0));
+    ti.push_back(f(&env, &tp.output_commitment1));
+    let (vk_t, proof_t) = groth16_fixture_for(&env, &to_ark(&env, &ti));
+    env.as_contract(&transact_v, || env.storage().instance().set(&soroban_sdk::symbol_short!("vk"), &vk_t));
+    let tp = Proof { proof: proof_t, ..tp };
+
+    let ext_o = out_ext(&env);
+    let mut po = BridgeOutProof {
+        proof: mk_mock_groth16_proof(&env),
+        root: pool.get_root(),
+        input_nullifiers: soroban_sdk::vec![&env, U256::from_u32(&env, 1), U256::from_u32(&env, 2)],
+        change_commitment0: U256::from_u32(&env, 0x11),
+        change_commitment1: U256::from_u32(&env, 0x12),
+        bridge_message: U256::from_u32(&env, 0xC),
+        refund_commitment: U256::from_u32(&env, 0x13),
+        deadline_bucket: hour(&env) + 24,
+        ext_data_hash: pool.hash_bridge_out_ext_data(&ext_o),
+        ciphertexts: cts(&env, 6, 100),
+    };
+    let (vk_o, proof_o) = groth16_fixture_for(&env, &to_ark(&env, &out_inputs(&env, &po, &out_pub(&env))));
+    po.proof = proof_o;
+    let ext_i = in_ext(&env);
+    let mut pi = BridgeInProof {
+        proof: mk_mock_groth16_proof(&env),
+        remote_root: remote_root(&env),
+        claim_nullifier: U256::from_u32(&env, 0xCA),
+        output_commitment0: U256::from_u32(&env, 0x21),
+        output_commitment1: U256::from_u32(&env, 0x22),
+        deadline_bucket: hour(&env) + 24,
+        ext_data_hash: pool.hash_bridge_in_ext_data(&ext_i),
+        ciphertexts: cts(&env, 2, 200),
+    };
+    let (vk_i, proof_i) = groth16_fixture_for(&env, &to_ark(&env, &in_inputs(&env, &pi, &in_pub(&env))));
+    pi.proof = proof_i;
+    let out_v = env.register(TestVerifier, (vk_o,));
+    let in_v = env.register(TestVerifier, (vk_i,));
+    pool.init_bridge(&config(&env, &Address::generate(&env), &attester_key(7), &out_v, &in_v));
+    pool.post_remote_root(&remote_root(&env));
+
+    let sz_t = (&tp).to_xdr(&env).len() + (&ext).to_xdr(&env).len();
+    let sz_o = (&po).to_xdr(&env).len() + (&ext_o).to_xdr(&env).len();
+    let sz_i = (&pi).to_xdr(&env).len() + (&ext_i).to_xdr(&env).len();
+    tpool.transact(&tp, &ext, &Address::generate(&env));
+    cost_line(&env, "transact", "groth16", sz_t);
+    pool.bridge_out(&po, &ext_o, &Address::generate(&env));
+    cost_line(&env, "bridge_out", "groth16", sz_o);
+    pool.bridge_in(&pi, &ext_i, &Address::generate(&env));
+    cost_line(&env, "bridge_in", "groth16", sz_i);
 }

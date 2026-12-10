@@ -34,4 +34,4 @@ All builds run inside WSL2 (Ubuntu 26.04.1 LTS).
 | `circuits/src/bridge_*.circom`, `circuits/src/zkross/` | The bridge circuits |
 | `tools/circuit-compiler/src/{lib,witness}.rs` | `bridge_out`/`bridge_in` added to the key and witness-graph lists |
 | `deployments/zkross/circuit_keys/` | Our circuits' Groth16 keys and witness graphs (single-party testnet setup) |
-| tests | `circuits/src/test/prove_bridge.rs`, `contracts/pool-gvk/src/test_bridge.rs`; some `pool-gvk` test helpers made `pub(crate)`; `k256` dev-dependency |
+| tests | `circuits/src/test/prove_bridge.rs`, `contracts/pool-gvk/src/test_bridge.rs`, `contracts/pool-gvk/src/test_adversarial.rs` and its generated `test_adversarial_fixtures.rs`; some `pool-gvk` test helpers made `pub(crate)`; `k256` dev-dependency |

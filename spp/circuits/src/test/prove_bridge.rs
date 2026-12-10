@@ -129,6 +129,9 @@ mod tests {
         claim_secret: Scalar,
         refund_pk: Scalar,
         refund_blinding: Scalar,
+        /// The scale the value (`amount × scale`) is computed with, if not the
+        /// public one (the exploit witness of a scale mix-up).
+        value_scale_override: Option<Scalar>,
         /// Overrides for public values, to break exactly one equality.
         bridge_message_override: Option<Scalar>,
         refund_commitment_override: Option<Scalar>,
@@ -167,6 +170,7 @@ mod tests {
             claim_secret: s(0xC1A1_5EC7),
             refund_pk: derive_public_key(s(666)),
             refund_blinding: s(66),
+            value_scale_override: None,
             bridge_message_override: None,
             refund_commitment_override: None,
             change_commitment0_override: None,
@@ -178,7 +182,14 @@ mod tests {
 
     impl OutCase {
         fn value(&self) -> Scalar {
-            self.amount * self.scale
+            self.amount * self.value_scale_override.unwrap_or(self.scale)
+        }
+
+        /// C with one field changed by `f`, the others the case's.
+        fn bridge_message_with(&self, f: impl FnOnce(&mut [Scalar; 7])) -> Scalar {
+            let mut v = [self.amount, self.asset, self.src, self.dst, self.recipient_pk, self.claim_secret, self.deadline];
+            f(&mut v);
+            bridge_message(v[0], v[1], v[2], v[3], v[4], v[5], v[6])
         }
 
         fn bridge_message(&self) -> Scalar {
@@ -533,6 +544,175 @@ mod tests {
         Ok(())
     }
 
+    // ---------- bridge_out: extended mutations (threat model §8, task 2.4) ----------
+
+    /// The `n` GVK ciphertexts among a circuit's public signals (field-major,
+    /// as `field_major` lays them out).
+    fn ciphertexts_in(publics: &[Scalar], n: usize) -> Vec<Ciphertext> {
+        (0..n)
+            .map(|i| Ciphertext {
+                r: (publics[2 * i], publics[2 * i + 1]),
+                c1: publics[2 * n + i],
+                c2: publics[3 * n + i],
+                c3: publics[4 * n + i],
+            })
+            .collect()
+    }
+
+    /// Whether some R1CS constraint uses `wire`. A public input no constraint
+    /// uses is not bound by a Groth16 proof: anyone can change it.
+    fn wire_is_constrained(stem: &str, inputs: &Inputs, wire: usize) -> Result<bool> {
+        let (wasm, r1cs) = artifacts(stem)?;
+        let circuit = build_circuit(&wasm, &r1cs, inputs)?;
+        let used = |lc: &Vec<(usize, Scalar)>| lc.iter().any(|(w, coeff)| *w == wire && *coeff != s(0));
+        Ok(circuit.r1cs.constraints.iter().any(|(a, b, c)| used(a) || used(b) || used(c)))
+    }
+
+    /// C-4 (O28): on Stellar the public scale is 10; a value computed with
+    /// scale 1 would burn `amount` stroops for a C worth `amount` micro-USDC.
+    /// Exploit witness: public scale 10, balance and refund note at scale 1.
+    #[test]
+    fn bridge_out_value_uses_the_public_scale() -> Result<()> {
+        let mut c = out_case();
+        c.value_scale_override = Some(s(1));
+        // 12 345 678 + 1 000 in = 1 234 567 bridged (at scale 1) + change
+        c.change[0].amount = s(11_111_111);
+        c.change[1].amount = s(1_000);
+        assert!(!out_accepted(&c)?);
+        Ok(())
+    }
+
+    /// C-5 (O29): C names the public source chain.
+    #[test]
+    fn bridge_out_rejects_a_wrong_source_chain() -> Result<()> {
+        let mut c = out_case();
+        c.bridge_message_override = Some(c.bridge_message_with(|v| v[2] += s(1)));
+        assert!(!out_accepted(&c)?);
+        Ok(())
+    }
+
+    /// C-5 (O30): C names the public asset.
+    #[test]
+    fn bridge_out_rejects_a_wrong_asset_id() -> Result<()> {
+        let mut c = out_case();
+        c.bridge_message_override = Some(c.bridge_message_with(|v| v[1] += s(1)));
+        assert!(!out_accepted(&c)?);
+        Ok(())
+    }
+
+    /// C-5 (O31): C carries the public deadline, so a message can't be
+    /// claimed after its real deadline.
+    #[test]
+    fn bridge_out_rejects_a_different_deadline() -> Result<()> {
+        let mut c = out_case();
+        c.bridge_message_override = Some(c.bridge_message_with(|v| v[6] += s(1)));
+        assert!(!out_accepted(&c)?);
+        Ok(())
+    }
+
+    /// C-8 (O32): C names the recipient the GVK ciphertext names.
+    #[test]
+    fn bridge_out_c_carries_the_encrypted_recipient() -> Result<()> {
+        let mut c = out_case();
+        c.bridge_message_override = Some(c.bridge_message_with(|v| v[4] += s(1)));
+        assert!(!out_accepted(&c)?);
+        Ok(())
+    }
+
+    /// C-8 (O33): C carries the claim secret the GVK ciphertext carries, so
+    /// the admin links the claim.
+    #[test]
+    fn bridge_out_c_carries_the_encrypted_claim_secret() -> Result<()> {
+        let mut c = out_case();
+        c.bridge_message_override = Some(c.bridge_message_with(|v| v[5] += s(1)));
+        assert!(!out_accepted(&c)?);
+        Ok(())
+    }
+
+    /// C-8 (O34, O35): the refund note's ciphertext opens to the public refund
+    /// commitment, and a refund note for a key other than the encrypted one is
+    /// refused.
+    #[test]
+    fn bridge_out_refund_note_belongs_to_the_encrypted_key() -> Result<()> {
+        let mut c = out_case();
+        let publics = computed_publics("bridge_out", &c.inputs()?)?;
+        let refund = decrypt_note(&ciphertexts_in(&publics, 6)[4], admin().0);
+        assert_eq!(commitment(refund.amount, refund.pk, refund.blinding), c.refund_commitment());
+        c.refund_commitment_override = Some(commitment(c.value(), c.refund_pk + s(1), c.refund_blinding));
+        assert!(!out_accepted(&c)?);
+        Ok(())
+    }
+
+    /// C-9 (O36): every ciphertext opens with the pool's admin key, the
+    /// private half of the public `D`.
+    #[test]
+    fn bridge_out_encrypts_to_the_public_view_key() -> Result<()> {
+        let c = out_case();
+        let publics = computed_publics("bridge_out", &c.inputs()?)?;
+        let cts = ciphertexts_in(&publics, 6);
+        let expected = c.ciphertexts();
+        for (k, ct) in cts.iter().enumerate() {
+            let got = decrypt_note(ct, admin().0);
+            let want = decrypt_note(&expected[k], admin().0);
+            assert_eq!((got.pk, got.amount, got.blinding), (want.pk, want.amount, want.blinding), "ciphertext {k}");
+        }
+        Ok(())
+    }
+
+    /// C-10 (O37): the public `extDataHash` (wire 35: after the constant and
+    /// the 30 ciphertext outputs, D, nonce and root) is in a constraint.
+    #[test]
+    fn bridge_out_binds_the_ext_data_hash() -> Result<()> {
+        let mut inputs = out_case().inputs()?;
+        inputs.set("extDataHash", s(0xE7DA7A));
+        let (wasm, r1cs) = artifacts("bridge_out")?;
+        let circuit = build_circuit(&wasm, &r1cs, &inputs)?;
+        assert_eq!(circuit.witness.as_ref().context("no witness")?[35], s(0xE7DA7A), "wire 35 is extDataHash");
+        assert!(wire_is_constrained("bridge_out", &inputs, 35)?);
+        Ok(())
+    }
+
+    /// C-1 (M1): spending a real note under path index `i + 2^20` (same
+    /// Merkle path once reduced to 20 bits, but a second nullifier) is refused.
+    #[test]
+    fn bridge_out_rejects_a_path_index_of_two_to_the_20() -> Result<()> {
+        let c = out_case();
+        let mut inputs = c.inputs()?;
+        let case = TxCase::new(c.in_notes.clone(), c.change.clone());
+        let exclude: Vec<usize> = c.in_notes.iter().map(|n| n.leaf_index).collect();
+        let w = prepare_transaction_witness(&case, prepopulated_prefix(0xABCD, &exclude, 64), LEVELS)?;
+        let n = &c.in_notes[0];
+        let aliased = w.path_indices[0] + s(1u64 << LEVELS);
+        let cm = commitment(n.amount, derive_public_key(n.priv_key), n.blinding);
+        let second = nullifier(cm, aliased, sign(n.priv_key, cm, aliased));
+        assert_ne!(second, w.nullifiers[0]);
+        inputs.set("inPathIndices", vec![aliased, w.path_indices[1]]);
+        inputs.set("inputNullifier", vec![second, w.nullifiers[1]]);
+        assert!(!accepted("bridge_out", &inputs)?);
+        Ok(())
+    }
+
+    /// C-9 (G1): a low-order `D` (here the order-2 point (0, -1)) is refused:
+    /// every ciphertext under it would be readable by anyone.
+    #[test]
+    fn gvk_rejects_a_low_order_view_key() -> Result<()> {
+        let mut c = in_case();
+        c.d = (s(0), -s(1));
+        assert!(!in_accepted(&c)?);
+        Ok(())
+    }
+
+    /// C-9 (G2): a shared secret at the identity (0, 1) is refused. The only
+    /// reachable way to it is a `D` whose cofactor multiple is the identity,
+    /// here the identity itself.
+    #[test]
+    fn gvk_rejects_a_degenerate_shared_secret() -> Result<()> {
+        let mut c = out_case();
+        c.d = (s(0), s(1));
+        assert!(!out_accepted(&c)?);
+        Ok(())
+    }
+
     // ========== bridge_in ==========
 
     #[derive(Clone)]
@@ -553,6 +733,8 @@ mod tests {
         claim_nullifier_override: Option<Scalar>,
         commitment0_override: Option<Scalar>,
         path_element_tamper: bool,
+        /// The outbox leaf, if not C (another message, or a padding leaf).
+        leaf_override: Option<Scalar>,
         /// Values the outbox leaf was built with, if different from the case
         /// (to change one field of C after the fact).
         leaf_fields: Option<(Scalar, Scalar, Scalar, Scalar, Scalar)>,
@@ -581,12 +763,16 @@ mod tests {
             claim_nullifier_override: None,
             commitment0_override: None,
             path_element_tamper: false,
+            leaf_override: None,
             leaf_fields: None,
         }
     }
 
     impl InCase {
         fn leaf(&self) -> Scalar {
+            if let Some(leaf) = self.leaf_override {
+                return leaf;
+            }
             let (amount, asset, src, dst, deadline) =
                 self.leaf_fields.unwrap_or((self.amount, self.asset, self.src, self.dst, self.deadline));
             bridge_message(amount, asset, src, dst, self.recipient_pk, self.claim_secret, deadline)
@@ -836,6 +1022,100 @@ mod tests {
         for wire in 1..=10 {
             assert!(!accepted_with_tampered_wire("bridge_in", &inputs, wire)?, "output wire {wire}");
         }
+        Ok(())
+    }
+
+    // ---------- bridge_in: extended mutations (threat model §8, task 2.4) ----------
+
+    /// C-4 (I20): on Ethereum the public scale is 1; notes worth
+    /// `amount × 10` would mint ten times C. Exploit witness: public scale 1,
+    /// notes worth `amount × 10`.
+    #[test]
+    fn bridge_in_value_uses_the_public_scale() -> Result<()> {
+        let mut c = in_case();
+        c.out_amounts = [s(12_000_000), s(345_670)];
+        assert!(!in_accepted(&c)?);
+        Ok(())
+    }
+
+    /// C-5 (I21): the outbox holds a C sent from another chain; the claim
+    /// names this pair's source chain.
+    #[test]
+    fn bridge_in_rejects_a_message_from_another_source_chain() -> Result<()> {
+        let mut c = in_case();
+        c.leaf_fields = Some((c.amount, c.asset, c.src + s(1), c.dst, c.deadline));
+        assert!(!in_accepted(&c)?);
+        Ok(())
+    }
+
+    /// C-5 (I22): the outbox holds a C for another asset.
+    #[test]
+    fn bridge_in_rejects_a_wrong_asset_id() -> Result<()> {
+        let mut c = in_case();
+        c.leaf_fields = Some((c.amount, c.asset + s(1), c.src, c.dst, c.deadline));
+        assert!(!in_accepted(&c)?);
+        Ok(())
+    }
+
+    /// C-6 (I23): the proven leaf is another message than the C rebuilt from
+    /// the claim's fields.
+    #[test]
+    fn bridge_in_rejects_a_leaf_that_is_not_c() -> Result<()> {
+        let mut c = in_case();
+        c.leaf_override = Some(c.leaf() + s(1));
+        assert!(!in_accepted(&c)?);
+        Ok(())
+    }
+
+    /// C-7 (I24): a claim nullifier from a secret other than C's would let
+    /// one C be claimed twice.
+    #[test]
+    fn bridge_in_claim_nullifier_uses_the_secret_inside_c() -> Result<()> {
+        let mut c = in_case();
+        c.claim_nullifier_override = Some(claim_nullifier(c.claim_secret + s(1)));
+        assert!(!in_accepted(&c)?);
+        Ok(())
+    }
+
+    /// C-7 (I25): the circuit's claim nullifier is SPEC.md B4's,
+    /// `P2(claim_secret, 0; 0x08)`, on the first SPEC.md vector; one with a
+    /// second input of 1 is refused.
+    #[test]
+    fn bridge_in_claim_nullifier_matches_spec_vector() -> Result<()> {
+        let mut c = in_case();
+        c.recipient_pk = hex("0x06a49f2251f94f6a938df4a314e2edc65e9248374a3ffcab8bf5db79be65ede5");
+        c.claim_secret = hex("0x16662d8bb77f55d75e6c926ed1f442af3da6b33b67712f593d15c439e793ca26");
+        c.deadline = s(493_000);
+        assert_eq!(c.leaf(), hex("0x02c044ae68d5b5f49a84c83a1d6fac77d69929054971f6fd8415c80f99cf98e7"));
+        c.claim_nullifier_override = Some(poseidon2_hash2(c.claim_secret, s(1), Some(s(TAG_CLAIM))));
+        assert!(!in_accepted(&c)?);
+        c.claim_nullifier_override = Some(hex("0x0ee9fbd40a110c62fbef35ac20370dca69b5f6aed5e8f6d18b3cb5d256ee4f53"));
+        assert!(in_accepted(&c)?);
+        Ok(())
+    }
+
+    /// C-9 (I26): both ciphertexts open with the pool's admin key.
+    #[test]
+    fn bridge_in_encrypts_to_the_public_view_key() -> Result<()> {
+        let c = in_case();
+        let publics = computed_publics("bridge_in", &c.inputs())?;
+        for (k, ct) in ciphertexts_in(&publics, 2).iter().enumerate() {
+            let n = decrypt_note(ct, admin().0);
+            assert_eq!((n.pk, n.amount, n.blinding), (c.recipient_pk, c.out_amounts[k], c.out_blindings[k]), "ciphertext {k}");
+        }
+        Ok(())
+    }
+
+    /// C-10 (I27): the public `extDataHash` (wire 15: after the constant and
+    /// the 10 ciphertext outputs, D, nonce and remoteRoot) is in a constraint.
+    #[test]
+    fn bridge_in_binds_the_ext_data_hash() -> Result<()> {
+        let mut inputs = in_case().inputs();
+        inputs.set("extDataHash", s(0xE7DA7A));
+        let (wasm, r1cs) = artifacts("bridge_in")?;
+        let circuit = build_circuit(&wasm, &r1cs, &inputs)?;
+        assert_eq!(circuit.witness.as_ref().context("no witness")?[15], s(0xE7DA7A), "wire 15 is extDataHash");
+        assert!(wire_is_constrained("bridge_in", &inputs, 15)?);
         Ok(())
     }
 

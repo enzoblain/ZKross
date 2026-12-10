@@ -7,12 +7,10 @@ import {IGroth16Verifier} from "../src/interfaces/IGroth16Verifier.sol";
 import {PoolTestBase} from "./ShieldedPool.t.sol";
 import {OutboxHarness} from "./SpecVectors.t.sol";
 
-/// The bridge functions against SPEC.md Part B, with the strict mock
-/// verifiers: a proof is accepted only with the exact public inputs built
-/// here, independently of the pool. What the circuits enforce (balance,
-/// range checks, C's preimage, decimal exactness in-circuit) is tested in
-/// the circuit tests.
-contract ShieldedPoolBridgeTest is PoolTestBase {
+/// Setup and helpers for the bridge tests: a traceable pool with the strict
+/// mock verifiers, and the SPEC.md B8 public inputs built independently of
+/// the pool. Shared with ShieldedPoolAdversarial.t.sol.
+abstract contract BridgeTestBase is PoolTestBase {
     ShieldedPool pool;
     uint64 hourNow;
 
@@ -77,14 +75,24 @@ contract ShieldedPoolBridgeTest is PoolTestBase {
         return Ctx(_pt(1, 2), 1, 1, STELLAR_TESTNET, block.chainid);
     }
 
-    function _fieldMajor(uint256[] memory out, ShieldedPool.GvkCiphertext[] memory cts) internal pure returns (uint256 k) {
+    function _fieldMajor(uint256[] memory out, ShieldedPool.GvkCiphertext[] memory cts)
+        internal
+        pure
+        returns (uint256 k)
+    {
         for (uint256 i = 0; i < cts.length; i++) {
             out[k++] = cts[i].r.x;
             out[k++] = cts[i].r.y;
         }
-        for (uint256 i = 0; i < cts.length; i++) out[k++] = cts[i].c1;
-        for (uint256 i = 0; i < cts.length; i++) out[k++] = cts[i].c2;
-        for (uint256 i = 0; i < cts.length; i++) out[k++] = cts[i].c3;
+        for (uint256 i = 0; i < cts.length; i++) {
+            out[k++] = cts[i].c1;
+        }
+        for (uint256 i = 0; i < cts.length; i++) {
+            out[k++] = cts[i].c2;
+        }
+        for (uint256 i = 0; i < cts.length; i++) {
+            out[k++] = cts[i].c3;
+        }
     }
 
     /// SPEC.md B8 `bridge_out` public signals, built independently.
@@ -178,7 +186,14 @@ contract ShieldedPoolBridgeTest is PoolTestBase {
     function _toSettleTime(uint64 bucket) internal {
         vm.warp(uint256(bucket) * 3600 + 3600);
     }
+}
 
+/// The bridge functions against SPEC.md Part B, with the strict mock
+/// verifiers: a proof is accepted only with the exact public inputs built
+/// here, independently of the pool. What the circuits enforce (balance,
+/// range checks, C's preimage, decimal exactness in-circuit) is tested in
+/// the circuit tests.
+contract ShieldedPoolBridgeTest is BridgeTestBase {
     // ========== Configuration ==========
 
     function test_constructorStoresTheBridgeConfig() public view {
@@ -270,7 +285,9 @@ contract ShieldedPoolBridgeTest is PoolTestBase {
         vm.expectEmit(address(pool));
         emit ShieldedPool.NewCommitment(0x12, 1, hex"c1", p.ciphertexts[3]);
         vm.expectEmit(address(pool));
-        emit ShieldedPool.BridgeOut(c, 0, p.deadlineBucket, 0x13, p.ciphertexts[4], p.ciphertexts[5], hex"f0", hex"b0b0");
+        emit ShieldedPool.BridgeOut(
+            c, 0, p.deadlineBucket, 0x13, p.ciphertexts[4], p.ciphertexts[5], hex"f0", hex"b0b0"
+        );
         pool.bridgeOut(p, ext);
 
         assertTrue(pool.isSpent(0xA1));
@@ -455,7 +472,8 @@ contract ShieldedPoolBridgeTest is PoolTestBase {
     function test_aRelayerCanSubmitBridgeOutAndBridgeIn() public {
         address relayer = makeAddr("relayer");
         uint256 poolBalance = token.balanceOf(address(pool));
-        (ShieldedPool.BridgeOutProof memory o, ShieldedPool.BridgeOutExtData memory oext) = _mkOut(pool, 0xB1, 0xB2, 0xC1);
+        (ShieldedPool.BridgeOutProof memory o, ShieldedPool.BridgeOutExtData memory oext) =
+            _mkOut(pool, 0xB1, 0xB2, 0xC1);
         _acceptOut(o);
         vm.prank(relayer);
         pool.bridgeOut(o, oext);
@@ -668,7 +686,10 @@ contract ShieldedPoolBridgeTest is PoolTestBase {
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(ATTESTER_KEY, pool.attestationDigest(0xC, 0x01));
         uint256 n = 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141;
         bytes memory high = abi.encodePacked(r, bytes32(n - uint256(s)), v == 27 ? uint8(28) : uint8(27));
-        assertEq(ecrecover(pool.attestationDigest(0xC, 0x01), v == 27 ? 28 : 27, r, bytes32(n - uint256(s))), vm.addr(ATTESTER_KEY));
+        assertEq(
+            ecrecover(pool.attestationDigest(0xC, 0x01), v == 27 ? 28 : 27, r, bytes32(n - uint256(s))),
+            vm.addr(ATTESTER_KEY)
+        );
         vm.expectRevert(ShieldedPool.InvalidAttestation.selector);
         pool.refund(0xC, high);
         vm.expectRevert(ShieldedPool.InvalidAttestation.selector);
@@ -681,7 +702,11 @@ contract ShieldedPoolBridgeTest is PoolTestBase {
     function test_attestationDigestLayout() public view {
         bytes32 expected = keccak256(
             abi.encodePacked(
-                bytes16("ZKROSS-ATTEST-v1"), bytes32(block.chainid), bytes32(uint256(uint160(address(pool)))), bytes32(uint256(0xC)), uint8(1)
+                bytes16("ZKROSS-ATTEST-v1"),
+                bytes32(block.chainid),
+                bytes32(uint256(uint160(address(pool)))),
+                bytes32(uint256(0xC)),
+                uint8(1)
             )
         );
         assertEq(pool.attestationDigest(0xC, 0x01), expected);

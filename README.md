@@ -129,7 +129,7 @@ stuck.
 | **Note** | A private piece of value (amount + owner + random blinding), stored on-chain only as a commitment. Your private balance is the sum of your notes. |
 | **Identity wallet** | The one wallet (MetaMask or Freighter) you choose once. It signs a message that derives your private note key, the same key on both chains and in both directions. No key is ever stored. |
 | **Relayer** | A service that submits your bridge outs, claims and withdrawals from its own account, so your wallets do not appear on-chain. It cannot change a destination or an amount: the proof would no longer verify. |
-| **Root poster** | A service that copies each chain's outbox root to the other chain, so claims can be proven. It can delay claims but cannot move funds. |
+| **Root poster** | A service that copies each chain's outbox root to the other chain, so claims can be proven. It can delay claims; a root it fabricated would let a claim spend pool liquidity, so it cross-checks each root with the indexer, which also flags any posted root that never was an outbox root (see the [threat model](docs/security/threat-model.md)). |
 | **Liquidity** | Each pool holds USDC seeded by the operator. Incoming claims are paid from it, and bridged-out value stays on the source pool as liquidity. |
 | **Global View Key** | The auditor's key. Every circuit encrypts every note to it, inside the proof, so the auditor can decrypt all amounts and owners and link each bridge out to its claim. |
 | **Note merging** | A proof spends at most two notes. When an amount needs more, the app first merges notes two by two, through the relayer, then pays in one transaction. |
@@ -188,10 +188,17 @@ every 2 hours per address and chain). Stellar accounts need a USDC trustline.
 
 **Trust assumptions (testnet)**
 
-- An operator-run root poster and refund attester, and a single relayer. They
-  can stall the system but cannot steal funds or forge proofs.
+- An operator-run root poster and refund attester. Neither can forge proofs,
+  but both are trusted with funds: a fake outbox root would let anyone claim
+  from the destination pool, and a false "not claimed" attestation would pay
+  a bridged amount twice.
+- A single relayer. It can delay or refuse requests and sees client IP
+  addresses, but cannot change what a proof binds.
 - A single auditor key (Global View Key) that can decrypt everything.
 - A single-party trusted setup for the Groth16 keys.
+
+The full list of actors, assets, threats and accepted risks is in
+[`docs/security/threat-model.md`](docs/security/threat-model.md).
 
 ## Architecture
 
@@ -309,15 +316,33 @@ npm start
   pools, never deposits. Simulates first, caps gas and fees, rate-limits per
   IP and answers only the site's origins. Fee: 0 on testnet. Settings:
   `ZKROSS_RELAYER_PORT`, `ZKROSS_RELAYER_HOST`, `ZKROSS_RELAYER_ORIGINS`,
-  `ZKROSS_RELAYER_MAX_GAS`, `ZKROSS_RELAYER_MAX_FEE`, `ZKROSS_RELAYER_RATE`.
+  `ZKROSS_RELAYER_MAX_GAS`, `ZKROSS_RELAYER_MAX_FEE`, `ZKROSS_RELAYER_RATE`,
+  `ZKROSS_RELAYER_TRUST_PROXY` (behind a proxy, rate-limit by the last
+  `X-Forwarded-For` address, the one the proxy added).
+- **Pool reads.** The services read the Stellar pool by simulating as the
+  CLI identity `zkross-reader` (`ZKROSS_STELLAR_READER_IDENTITY`), an account
+  with no pool role created by `create-accounts.sh`, never as the pool admin.
+  On a server whose `.env` has no `STELLAR_READER_SECRET`, `server-setup.sh`
+  uses the root poster's key for it (harmless for simulations, but then the
+  reader does have a role). Empty variables in `.env` count as unset.
 - **Root poster.** Copies each outbox root to the other chain, reading Sepolia
   at the block `ZKROSS_ETH_ROOT_BLOCK` names: `finalized` (default, about 15
   minutes, can't be reorged away), `safe` (about 7 to 12 minutes) or a number
   of blocks below the head such as `3` (about a minute, testnet only: a reorg
   past it would let a claim spend liquidity for a vanished bridge out). No
-  claim can happen while it is stopped.
+  claim can happen while it is stopped. Before posting, it checks the root
+  against the outbox the indexer (`ZKROSS_INDEXER_URL`, default
+  `http://127.0.0.1:8790`) rebuilt from the pool's events, and posts nothing
+  while the indexer disagrees or reports a root-check mismatch.
 - **Refund attester.** Settles messages that were not claimed, one hour after
-  their deadline.
+  their deadline. It lists unsettled bridge outs from the indexer, confirms
+  each is pending on its pool, reads Sepolia claims at the finalized block,
+  and pays Sepolia settlements from its own key (`SEPOLIA_ATTESTER_KEY`). A
+  message that fails is logged and retried next round.
+- **Settlement audit.** `npm run audit-settlements` in `services/bridge`, run
+  by the holder of the Global View Key (`ZKROSS_GVK_PRIV`): flags every
+  refunded message whose claim nullifier was spent on the other chain, and
+  exits 1 if there is one.
 
 ### Building the site for hosting
 
@@ -410,12 +435,27 @@ requests from forks run the CI but never deploy.
 ```sh
 cd apps/frontend && npm test                          # web app: flows with fake pools and prover
 cd contracts/ethereum && forge test                   # Ethereum pool and bridge
-cd spp && cargo test -p pool-gvk                      # Stellar pool and bridge
+npm run test:stellar                                  # Stellar pool and bridge, with the adversarial suite
 cd spp && cargo test -p circuits --release prove_bridge  # bridge circuits with real proofs
 cd services/bridge && npm test                        # relayer (needs the .env keys)
 npm run test:indexer                                  # indexer: ingestion on recorded ledgers, pages and logs; trees and API against recorded Sepolia roots
 npm run test:groth16-example                          # standalone Groth16-on-Soroban example: setup (needs circom), encoder, contract
+node scripts/circuits/mutate.mjs                      # bridge circuits: each constraint removed must make its test fail
 ```
+
+The mutation check needs Circom 2.2.3 and the SPP tree with circomlib under
+`$ZKROSS_BUILD/spp` (`scripts/build/sync-spp.sh` and a circuit build set it up);
+CI runs it on every change to `spp/circuits/` or `scripts/circuits/` and checks
+that the committed `scripts/circuits/mutation-report.md` is the one it writes.
+The threat model (`docs/security/threat-model.md`, section 8) lists the
+mutations and their tests.
+
+The adversarial Stellar tests (`spp/contracts/pool-gvk/src/test_adversarial.rs`)
+are the cases of the threat model's test plan
+([`docs/security/threat-model.md`](docs/security/threat-model.md), section 8).
+The view-key and malformed-proof cases use real proofs committed in
+`test_adversarial_fixtures.rs`; `node scripts/security/soroban-proof-fixtures.mjs`
+regenerates them after a change to the circuits, the keys or the test pool.
 
 **End to end on the live testnets** (the bridge service must be running):
 

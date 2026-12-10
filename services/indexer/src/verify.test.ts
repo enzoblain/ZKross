@@ -5,7 +5,8 @@ import { Store } from './db.ts'
 import { bridgeOutEvent, noteEvent, SEPOLIA, sepoliaStore } from './test-helpers.ts'
 import { ChainTrees } from './trees/chain-trees.ts'
 import { toHex } from './trees/merkle.ts'
-import { checkRoots, RootChecker, type PoolReader } from './verify.ts'
+import { checkRemoteRoots, checkRoots, RootChecker, type PoolReader } from './verify.ts'
+import type { CanonEvent } from './events.ts'
 
 /** A pool as the recorded Sepolia one: its roots, outbox and the 90-root history reduced to the current root. */
 function recordedPool(over: Partial<{ known: (root: bigint) => boolean; root: string; nextIndex: number; ledger: number }> = {}) {
@@ -126,5 +127,39 @@ describe('RootChecker', () => {
     const checker = new RootChecker({ store, chain: 'ethereum', trees, reader: recordedPool().reader, at: () => 5 })
     await checker.run()
     assert.equal(checker.error, 'database is locked')
+  })
+})
+
+/** A canonical `remote_root_posted` event. */
+const rootPosted = (root: string, ledger: number): CanonEvent => ({
+  id: `r-${ledger}`,
+  ledger,
+  txHash: `0x${ledger.toString(16).padStart(64, '0')}`,
+  name: 'remote_root_posted',
+  known: true,
+  data: { root },
+  raw: '{}',
+})
+
+describe('checkRemoteRoots', () => {
+  it('flags a posted remote root that is not an outbox root of the paired pool', () => {
+    const store = sepoliaStore()
+    const sepolia = new ChainTrees(store, 'ethereum').sync()
+    const earlier = toHex(sepolia.outbox.root(2))
+    const fabricated = toHex(123n)
+    store.applyBatch('stellar', [rootPosted(earlier, 10), rootPosted(SEPOLIA.outboxRoot, 11), rootPosted(fabricated, 12)], [], { next: 13, rpcCursor: null })
+    const check = checkRemoteRoots(store, 'stellar', sepolia)
+    assert.equal(check.posted, 3)
+    assert.deepEqual(check.unmatched, [fabricated])
+    assert.equal(check.pairedOutboxCount, SEPOLIA.outbox.length * 2)
+  })
+
+  it('does not accept the root of an odd leaf count (half a bridge out) or of the empty outbox', () => {
+    const store = sepoliaStore()
+    const sepolia = new ChainTrees(store, 'ethereum').sync()
+    const odd = toHex(sepolia.outbox.root(1))
+    const empty = toHex(sepolia.outbox.root(0))
+    store.applyBatch('stellar', [rootPosted(odd, 10), rootPosted(empty, 11)], [], { next: 12, rpcCursor: null })
+    assert.deepEqual(checkRemoteRoots(store, 'stellar', sepolia).unmatched, [odd, empty])
   })
 })

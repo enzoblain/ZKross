@@ -4,18 +4,24 @@
 import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
 import { rpc, scValToNative, xdr } from "@stellar/stellar-sdk";
-import { STELLAR_RPC } from "./config.ts";
+import { STELLAR_RPC, env } from "./config.ts";
 import type { Hex, Proved } from "./prover.ts";
 import { ciphertext } from "./prover.ts";
 
 export type Invoked = { result: any; txHash?: string };
 
-/** `stellar contract invoke`; `send: false` only simulates (reads). */
-export function invoke(source: string, contract: string, fn: string, args: Record<string, unknown> = {}, send = true): Invoked {
+/** The `stellar contract invoke` arguments; `send: false` only simulates (reads). */
+export function invokeArgv(source: string, contract: string, fn: string, args: Record<string, unknown> = {}, send = true): string[] {
   const argv = ["contract", "invoke", "--id", contract, "--source", source, "--network", "testnet"];
   if (!send) argv.push("--send=no");
   argv.push("--", fn);
   for (const [k, v] of Object.entries(args)) argv.push(`--${k}`, typeof v === "string" ? v : JSON.stringify(v, big));
+  return argv;
+}
+
+/** `stellar contract invoke`; `send: false` only simulates (reads). */
+export function invoke(source: string, contract: string, fn: string, args: Record<string, unknown> = {}, send = true): Invoked {
+  const argv = invokeArgv(source, contract, fn, args, send);
   const r = spawnSync("stellar", argv, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (r.status !== 0) throw new Error(`stellar ${fn} failed: ${(r.stderr || r.stdout).trim().split("\n").slice(-6).join("\n")}`);
   const out = r.stdout.trim().split("\n").pop() ?? "";
@@ -27,7 +33,15 @@ export function invoke(source: string, contract: string, fn: string, args: Recor
   return { result, txHash };
 }
 
-export const view = (contract: string, fn: string, args: Record<string, unknown> = {}) => invoke("zkross-deployer", contract, fn, args, false).result;
+/** The CLI identity reads simulate as: any funded account with no role on the pools. Never the
+ * pool admin (zkross-deployer), whose key would otherwise have to sit on the service host. */
+export const READER_IDENTITY = env.ZKROSS_STELLAR_READER_IDENTITY ?? "zkross-reader";
+if (READER_IDENTITY === "zkross-deployer") throw new Error("ZKROSS_STELLAR_READER_IDENTITY must not be the pool admin identity");
+
+/** The arguments of a read: a simulation as the reader identity. */
+export const viewArgv = (contract: string, fn: string, args: Record<string, unknown> = {}) => invokeArgv(READER_IDENTITY, contract, fn, args, false);
+
+export const view = (contract: string, fn: string, args: Record<string, unknown> = {}) => invoke(READER_IDENTITY, contract, fn, args, false).result;
 
 function big(_k: string, v: unknown) {
   return typeof v === "bigint" ? v.toString() : v;
