@@ -37,6 +37,8 @@ export type ChainStatus = {
   /** Counts of notes and bridge outs indexed so far. */
   notes: number
   bridgeOuts: number
+  /** Count of every event indexed so far. */
+  events: number
   lastError: string | null
 }
 
@@ -133,4 +135,47 @@ export async function indexedHistory(network: NetworkId, wanted: 'notes' | 'all'
     // tail read from RPC then covers whatever landed in between.
     to: Math.min(before.indexedTo.ledger, notes.indexedTo.ledger, outs.indexedTo.ledger),
   }
+}
+
+/** A Global View Key ciphertext as the indexer serves it. */
+export type IndexedCiphertext = { rx: Hex; ry: Hex; c1: Hex; c2: Hex; c3: Hex }
+
+/** One event of a transaction, under its canonical name (docs/indexer.md, Event kinds). */
+export type IndexedEvent = { seq: number; id: string; ledger: number; txHash: string; time: number | null; name: string; data: Record<string, unknown> }
+
+/** A transaction touching the pool, as `/v1/:chain/transactions` serves it. */
+export type IndexedTransaction = {
+  seq: number
+  hash: string
+  ledger: number
+  time: number | null
+  sender: string | null
+  usdc: { from: string; to: string; amount: string }[]
+  events: IndexedEvent[]
+}
+
+export type IndexedTransactions = {
+  transactions: IndexedTransaction[]
+  /** The last ledger (Stellar) or block (Sepolia) the list covers: read RPC after it. */
+  to: number
+}
+
+/**
+ * Every transaction of a pool, oldest first, as the indexer stores them. The
+ * events they carry must add up to the count `/v1/status` reports (read before
+ * and after), and every transaction needs its sender and time: otherwise the
+ * indexer is not trusted and the caller reads RPC.
+ */
+export async function indexedTransactions(network: NetworkId): Promise<IndexedTransactions> {
+  const before = await indexerStatus(network)
+  const { items, indexedTo } = await list<Omit<IndexedTransaction, 'seq'>>(`/v1/${network}/transactions`)
+  const after = await indexerStatus(network)
+  const events = items.reduce((sum, t) => sum + t.events.length, 0)
+  const settled = before.indexedTo.ledger === after.indexedTo.ledger
+  if (events < before.events || events > (settled ? before.events : after.events)) {
+    throw new IndexerUnavailable(`the indexer's transactions hold ${events} events, its status ${before.events}`)
+  }
+  const unfinished = items.find((t) => t.time === null || t.sender === null)
+  if (unfinished) throw new IndexerUnavailable(`the indexer has not stored the details of transaction ${unfinished.hash} yet`)
+  return { transactions: items.sort((a, b) => a.seq - b.seq), to: Math.min(before.indexedTo.ledger, indexedTo.ledger) }
 }

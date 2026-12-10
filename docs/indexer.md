@@ -8,9 +8,9 @@ implement it and update this document where the code ends up differing.
 Stellar pool's events (data lake, then RPC) and the Sepolia pool's logs into
 SQLite, rebuilds both trees of each pool, checks them against the pools after
 each catch-up (Ingestion rule 5) and serves the read-only HTTP API below; run
-it with `npm run indexer`. "Recover from chain" reads it since task 1.5 (the
-Admin view does not yet, task 1.6), and task 1.7 documents the local run
-("Where it runs") and its background agent. Where the code differs from the
+it with `npm run indexer`. "Recover from chain" reads it since task 1.5 and
+the Admin view since task 1.6; task 1.7 documents the local run ("Where it
+runs") and its background agent. Where the code differs from the
 design, the text now says so.
 
 ## Why
@@ -595,8 +595,16 @@ yet.
   values are not 0, 2, 4…, and keeps its trial decryption. A tail read from RPC that has to start before RPC's oldest ledger sends the whole read to RPC instead. Recovery already trusts a note only if it
   opens its commitment under the user's key; claims already check outbox
   roots with `isKnownRemoteRoot`.
-- **Admin view.** It shows where its data came from ("indexer, up to ledger
-  n" or "RPC, last 7 days only").
+- **Admin view.** It reads each chain's `/v1/:chain/transactions` (events,
+  sender, time and USDC movements in one list, `indexedTransactions` in
+  `indexer.ts`), then the few ledgers or blocks after `indexedTo` from RPC,
+  and falls back to RPC alone on the same conditions as recovery. It also
+  refuses the list if its events do not add up to the `events` count of
+  `/v1/status`, or if a transaction has no sender or time yet. It shows where
+  each chain's data came from ("indexer, up to ledger n" or "RPC, last 7 days
+  only") and, when Stellar had to be read from RPC alone, a warning that older
+  transactions are missing. Rows read from the indexer and from RPC are
+  identical: checked on Sepolia against the live pool.
 
 ## Where it runs (task 1.7)
 
