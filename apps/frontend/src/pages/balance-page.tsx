@@ -238,7 +238,8 @@ function BalancePage() {
       const amounts = NETWORKS.filter((n) => r.balance[n] > 0n).map((n) => `${formatNote(n, r.balance[n])} USDC on ${networkMeta[n].shortName}`)
       setRecovered(
         `Found ${r.notes} unspent note${r.notes === 1 ? '' : 's'}${amounts.length ? ` (${amounts.join(', ')})` : ''}` +
-          (r.transfers ? ` and ${r.transfers} bridge transfer${r.transfers === 1 ? '' : 's'} waiting for their claim: resume ${r.transfers === 1 ? 'it' : 'them'} from Activity.` : '.'),
+          (r.transfers ? ` and ${r.transfers} bridge transfer${r.transfers === 1 ? '' : 's'} waiting for their claim: resume ${r.transfers === 1 ? 'it' : 'them'} from Activity.` : '.') +
+          (r.limited.length ? ` Only the last 7 days of ${r.limited.map((n) => networkMeta[n].shortName).join(' and ')} history could be read (the indexer is not reachable), so older notes may be missing.` : ''),
       )
     } catch (error) {
       setIdentityError(error instanceof Error ? error.message : String(error))

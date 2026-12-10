@@ -97,15 +97,30 @@ export type PoolEvent = {
   time: number
 }
 
-/** Pool events from the deploy ledger on (Stellar RPC keeps about 7 days). */
-export async function poolEvents(): Promise<PoolEvent[]> {
+// The SDK throws a plain `{ code, message }` object for a JSON-RPC error.
+const outOfRange = (error: unknown) =>
+  /startLedger must be within the ledger range/i.test(error instanceof Error ? error.message : JSON.stringify(error) ?? String(error))
+
+/**
+ * Pool events from `from` (default: the deploy ledger) on. Stellar RPC keeps
+ * about 7 days: a start before that is moved to the oldest ledger it has,
+ * and `onLimited` is told, since older events are then missing.
+ */
+export async function poolEvents(from: number = stellarConfig.deployLedger, onLimited?: () => void): Promise<PoolEvent[]> {
   const all: PoolEvent[] = []
   const filters: rpc.Api.EventFilter[] = [{ type: 'contract', contractIds: [stellarConfig.pool] }]
   let cursor: string | undefined
+  let startLedger = from
   for (;;) {
-    const response = await server.getEvents(
-      cursor ? { cursor, filters, limit: 200 } : { startLedger: stellarConfig.deployLedger, filters, limit: 200 },
-    )
+    let response
+    try {
+      response = await server.getEvents(cursor ? { cursor, filters, limit: 200 } : { startLedger, filters, limit: 200 })
+    } catch (error) {
+      if (cursor || !outOfRange(error)) throw error
+      startLedger = Math.max(startLedger, (await server.getHealth()).oldestLedger)
+      onLimited?.()
+      continue
+    }
     for (const event of response.events) {
       const topics = event.topic.map((t: xdr.ScVal) => scValToNative(t))
       all.push({

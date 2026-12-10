@@ -8,8 +8,9 @@ implement it and update this document where the code ends up differing.
 Stellar pool's events (data lake, then RPC) and the Sepolia pool's logs into
 SQLite, rebuilds both trees of each pool, checks them against the pools after
 each catch-up (Ingestion rule 5) and serves the read-only HTTP API below; run
-it with `npm run indexer`. The app does not read it yet (tasks 1.5, 1.6), and
-the local run is documented by task 1.7. Where the code differs from the
+it with `npm run indexer`. "Recover from chain" reads it since task 1.5 (the
+Admin view does not yet, task 1.6), and the local run is documented by task
+1.7. Where the code differs from the
 design, the text now says so.
 
 ## Why
@@ -546,7 +547,19 @@ yet.
 ## How the app uses it, and falls back to RPC (tasks 1.5, 1.6)
 
 - **Setting.** `VITE_INDEXER_URL`, the indexer's base URL, read in
-  `apps/frontend/src/lib/config.ts`. Unset means today's behaviour: RPC only.
+  `apps/frontend/src/lib/config.ts` (`indexerUrl`). It defaults to
+  `http://127.0.0.1:8790`, where the indexer runs on the user's machine; `off`
+  means today's behaviour: RPC only.
+- **Done in task 1.5.** The client is `lib/indexer.ts` (`indexerStatus`,
+  `indexedHistory`, `IndexerUnavailable`), shared with task 1.6. The `Pool`
+  interface gained `publishedHistory()` (notes and bridge outs, `source`,
+  `limited`), built by `readHistory` in `pools.ts` as "archive plus tail";
+  `publishedNotes` and `publishedBridgeOuts` now go through it, so
+  `recovery.ts` (which reads `publishedHistory` once per chain) and
+  `findPublishedNote` use the indexer. The page tells the user when only the
+  last 7 days of a chain could be read. Still on RPC: `noteLeaves`,
+  `outboxLeaves`, `liquidityAdded`, `loadLedger`, and the `isKnownRoot`
+  check (tasks 1.6 and later).
 - **One switch point.** The history reads of the `Pool` interface in
   `pools.ts` (`noteLeaves`, `outboxLeaves`, `publishedNotes`,
   `publishedBridgeOuts`, `liquidityAdded`) and `loadLedger` in
@@ -574,7 +587,11 @@ yet.
   instead of retrying RPC. Recovery and the Admin view run the same check on
   the commitments of the `notes` list they received (rebuilt root must be a
   known root) and on the `bridge-outs` list (rebuilt outbox root checked like
-  claims), and warn when it fails. Recovery already trusts a note only if it
+  claims), and warn when it fails. *Recovery today* does not rebuild roots
+  (the browser prover has no tree function); it relies on the chain being
+  `verified` by the indexer's own root check, refuses a `notes` list whose
+  `index` values have a gap or a `bridge-outs` list whose `outboxIndex`
+  values are not 0, 2, 4…, and keeps its trial decryption. Recovery already trusts a note only if it
   opens its commitment under the user's key; claims already check outbox
   roots with `isKnownRemoteRoot`.
 - **Admin view.** It shows where its data came from ("indexer, up to ledger
