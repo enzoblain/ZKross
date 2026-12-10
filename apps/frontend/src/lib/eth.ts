@@ -177,9 +177,9 @@ export type PoolLog = {
   logIndex: number
 }
 
-/** Every pool event from the deploy block on, in chain order. */
-export async function allPoolLogs(): Promise<PoolLog[]> {
-  return parseEventLogs({ abi: shieldedPoolAbi, logs: await chunkedLogs() }) as unknown as PoolLog[]
+/** Every pool event from `from` (default: the deploy block) on, in chain order. */
+export async function allPoolLogs(from?: bigint): Promise<PoolLog[]> {
+  return parseEventLogs({ abi: shieldedPoolAbi, logs: await chunkedLogs(undefined, from) }) as unknown as PoolLog[]
 }
 
 export type TxDetails = { sender: string; time: number; usdc: { from: string; to: string; amount: bigint }[] }

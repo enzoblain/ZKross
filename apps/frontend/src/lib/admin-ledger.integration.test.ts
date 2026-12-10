@@ -31,7 +31,7 @@ describe('Admin ledger on the live testnets', () => {
       expect(BigInt(x) === BigInt(D.x) && BigInt(y) === BigInt(D.y), `${network} view key`).toBe(true)
     }
 
-    const ledger = await loadLedger()
+    const ledger = (await loadLedger()).txs
     const rows = await decryptLedger(ledger, key!, zk)
     const bad = rows.filter((r) => [...r.outputs, ...r.inputs, r.bridge?.refund ?? null].some((n) => n && !n.matches) || r.bridge?.messageMatches === false)
     expect(bad.map((r) => r.tx.hash)).toEqual([])
