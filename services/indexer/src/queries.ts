@@ -118,7 +118,8 @@ export class Queries {
   bridgeOuts(chain: Chain, after: number, limit: number) {
     const rows = this.db
       .prepare(
-        `SELECT b.*, e.tx_hash, e.ledger FROM bridge_outs b JOIN events e ON e.seq = b.seq
+        `SELECT b.*, e.tx_hash, e.ledger, s.status AS settlement FROM bridge_outs b JOIN events e ON e.seq = b.seq
+         LEFT JOIN settlements s ON s.chain = b.chain AND s.bridge_message = b.bridge_message
          WHERE b.chain = ? AND b.seq > ? ORDER BY b.seq LIMIT ?`,
       )
       .all(chain, after, limit + 1) as {
@@ -133,6 +134,7 @@ export class Queries {
       encrypted_bridge_message: string
       tx_hash: string
       ledger: number
+      settlement: 'finalized' | 'refunded' | null
     }[]
     return page(
       rows.map((r) => ({
@@ -145,6 +147,7 @@ export class Queries {
         encryptedBridgeMessage: r.encrypted_bridge_message,
         refundCiphertext: json(r.refund_ciphertext),
         bridgeCiphertext: json(r.bridge_ciphertext),
+        settlement: r.settlement,
         txHash: r.tx_hash,
         ledger: r.ledger,
       })),

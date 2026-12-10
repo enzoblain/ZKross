@@ -6,8 +6,9 @@ import { after, before, test } from "node:test";
 
 // Before the config loads, so the relayer sees it.
 process.env.ZKROSS_RELAYER_RATE = "5";
+process.env.ZKROSS_RELAYER_TRUST_PROXY = "1";
 const { deployments } = await import("./lib/config.ts");
-const { startRelayer, validate } = await import("./relayer.ts");
+const { clientIp, startRelayer, validate } = await import("./relayer.ts");
 
 const S = deployments.stellarTestnet.zkross.pool;
 const E = deployments.sepolia.zkross.pool;
@@ -35,6 +36,17 @@ test("refuses deposits, other functions, other contracts and extra arguments", (
   refused({ chain: "stellar", pool: S, fn: "transact", args: stellarArgs("x") }, /bad external amount/);
 });
 
+test("refuses a proof or ext data that is not an object", () => {
+  const refused = (body: unknown) => assert.throws(() => validate(body), /expected args/);
+  // A string would reach the Stellar CLI as a raw argument.
+  refused({ chain: "stellar", pool: S, fn: "bridge_in", args: { proof: "--help", ext_data: {} } });
+  refused({ chain: "stellar", pool: S, fn: "bridge_in", args: { proof: {}, ext_data: "--source-account=zkross-deployer" } });
+  refused({ chain: "stellar", pool: S, fn: "bridge_out", args: { proof: ["a"], ext_data: {} } });
+  refused({ chain: "stellar", pool: S, fn: "bridge_out", args: { proof: null, ext_data: {} } });
+  refused({ chain: "sepolia", pool: E, fn: "bridgeIn", args: { proof: "0x00", extData: {} } });
+  refused({ chain: "sepolia", pool: E, fn: "bridgeIn", args: { proof: {}, extData: "0x00" } });
+});
+
 let base = "";
 let server: ReturnType<typeof startRelayer>;
 before(async () => {
@@ -60,4 +72,16 @@ test("CORS allows the site only, and the rate limit applies per IP", async () =>
   const codes = [];
   for (let i = 0; i < 4; i++) codes.push((await fetch(`${base}/health`)).status);
   assert.ok(codes.includes(429), `expected a 429 after the limit, got ${codes}`);
+});
+
+test("rate-limits by the last X-Forwarded-For address behind a proxy", async () => {
+  assert.equal(clientIp("1.1.1.1, 203.0.113.9"), "203.0.113.9");
+  assert.equal(clientIp(["1.1.1.1", "203.0.113.9"]), "203.0.113.9");
+  assert.equal(clientIp(undefined), "");
+  // A client rotating the first entry it writes is still one client: the proxy's own last entry.
+  const codes = [];
+  for (let i = 0; i < 7; i++) codes.push((await fetch(`${base}/health`, { headers: { "x-forwarded-for": `10.0.0.${i}, 198.51.100.7` } })).status);
+  assert.ok(codes.includes(429), `expected a 429 for one proxied client, got ${codes}`);
+  // Another proxied client keeps its own budget.
+  assert.equal((await fetch(`${base}/health`, { headers: { "x-forwarded-for": "198.51.100.8" } })).status, 200);
 });

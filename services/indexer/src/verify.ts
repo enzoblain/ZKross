@@ -121,3 +121,33 @@ export class RootChecker {
     }
   }
 }
+
+export type RemoteRootCheck = {
+  /** Remote roots posted on this chain. */
+  posted: number
+  /**
+   * Posted roots that are not the root of any prefix of the paired pool's
+   * indexed outbox. One stays here briefly when the poster is ahead of the
+   * indexer of the paired chain; one that stays once that chain has caught up
+   * was never an outbox root: the root poster (TA-3) failed.
+   */
+  unmatched: string[]
+  /** Leaves of the paired outbox the roots were compared with. */
+  pairedOutboxCount: number
+}
+
+/**
+ * Compares the remote roots posted on `chain` with the outbox the indexer
+ * rebuilt for the paired chain (threat model F-8). Each root the poster can
+ * legitimately post is the outbox root after a whole number of bridge outs,
+ * that is after an even leaf count.
+ */
+export function checkRemoteRoots(store: Store, chain: Chain, paired: ChainTrees): RemoteRootCheck {
+  const outbox = paired.sync().outbox
+  const roots = new Set<string>()
+  for (let count = 2; count <= outbox.size; count += 2) roots.add(toHex(outbox.root(count)))
+  const posted = (store.db.prepare('SELECT root FROM remote_roots WHERE chain = ? ORDER BY seq').all(chain) as { root: string }[]).map((r) =>
+    r.root.toLowerCase(),
+  )
+  return { posted: posted.length, unmatched: posted.filter((r) => !roots.has(r)), pairedOutboxCount: outbox.size }
+}

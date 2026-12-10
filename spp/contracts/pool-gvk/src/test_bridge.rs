@@ -1179,7 +1179,7 @@ fn bridge_calls_fit_soroban_limits_with_a_real_pairing_check() {
 
 /// Prints one `COSTREPORT|...` line for the last invocation: the host's
 /// simulated CPU instructions, memory and ledger footprint. `scripts/security/
-/// resource-costs.sh` turns these lines into `docs/security/resource-costs.md`.
+/// resource-costs.mjs` turns these lines into `docs/security/resource-costs.md`.
 fn cost_line(env: &Env, entrypoint: &str, verifier: &str, args_xdr_bytes: u32) {
     let r = env.cost_estimate().resources();
     std::println!(
@@ -1199,7 +1199,7 @@ fn cost_line(env: &Env, entrypoint: &str, verifier: &str, args_xdr_bytes: u32) {
 /// check over the real public-input count; the others have no verifier.
 /// Run with `--ignored --nocapture`; it asserts nothing about the numbers.
 #[test]
-#[ignore = "report generator: run through scripts/security/resource-costs.sh"]
+#[ignore = "report generator: run through scripts/security/resource-costs.mjs"]
 fn resource_cost_report() {
     // Entrypoints without a verifier.
     {
