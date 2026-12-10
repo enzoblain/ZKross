@@ -29,6 +29,8 @@ use crate::{
         in_ext, mk_in, mk_out, out_ext, post, remote_root, sign, to_settle_time,
     },
 };
+use asp_membership::ASPMembershipClient;
+use asp_non_membership::ASPNonMembershipClient;
 use ark_bn254::{Fq, Fq2, G1Affine as ArkG1, G2Affine as ArkG2};
 use contract_types::{Groth16Proof, VerificationKeyBytes};
 use core::str::FromStr;
@@ -45,8 +47,9 @@ mod fixtures;
 
 // ========== Helpers ==========
 
-/// A second pool on the same ledger, with the same verifier contracts, root
-/// poster and attester as `c`'s: only its address and token differ.
+/// A second pool on the same ledger, with the same bridge verifiers, root
+/// poster and attester as `c`'s: its address, token and transact verifier
+/// differ.
 fn second_pool(c: &Ctx) -> Ctx {
     let env = c.env.clone();
     let (pool, token, admin, transact_v) = deploy_pool(&env);
@@ -560,7 +563,7 @@ fn adv_bridge_out_requires_the_sender_auth() {
     let (p, ext) = mk_out(&c, 1, 2, &n(&c, 3));
     accept_out(&c, &p);
     c.env.mock_auths(&[]);
-    assert!(c.pool.try_bridge_out(&p, &ext, &sender).is_err());
+    assert!(matches!(c.pool.try_bridge_out(&p, &ext, &sender), Err(Err(_))), "a host auth error, not a pool error");
     assert!(!c.pool.is_spent(&n(&c, 1)));
 
     c.env.mock_all_auths();
@@ -586,7 +589,7 @@ fn adv_bridge_in_requires_the_sender_auth() {
     let (p, ext) = mk_in(&c, 0xCA, &remote_root(&c.env));
     accept_in(&c, &p);
     c.env.mock_auths(&[]);
-    assert!(c.pool.try_bridge_in(&p, &ext, &sender).is_err());
+    assert!(matches!(c.pool.try_bridge_in(&p, &ext, &sender), Err(Err(_))), "a host auth error, not a pool error");
     assert!(!c.pool.is_claimed(&n(&c, 0xCA)));
 
     c.env.mock_all_auths();
@@ -690,6 +693,31 @@ fn adv_interface_is_the_reviewed_list() {
         exported.extend(contractimpl_fns(src));
     }
     exported.sort_unstable();
+    // No other non-test source declares an exported implementation, in any
+    // form (`#[contractimpl(...)]` included).
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut stack = alloc::vec![src.clone()];
+    while let Some(dir) = stack.pop() {
+        for entry in std::fs::read_dir(&dir).expect("src dir") {
+            let path = entry.expect("entry").path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let rel = path.strip_prefix(&src).expect("under src").to_string_lossy().into_owned();
+            if rel.starts_with("test") || !rel.ends_with(".rs") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).expect("source");
+            // Attribute lines only, not mentions in comments.
+            let any = text.lines().filter(|l| l.trim_start().starts_with("#[contractimpl")).count();
+            let plain = text.lines().filter(|l| *l == "#[contractimpl]").count();
+            match rel.as_str() {
+                "pool_gvk.rs" | "pool_gvk/bridge.rs" => assert_eq!(any, plain, "{rel}: a #[contractimpl] form this test does not scan"),
+                _ => assert_eq!(any, 0, "{rel} exports functions this test does not scan"),
+            }
+        }
+    }
     assert_eq!(exported, reviewed, "the exported interface changed: review the new function and add it here");
 }
 
@@ -752,6 +780,12 @@ fn adv_asp_tree_swap_changes_nothing_under_the_open_policy() {
     let (m, nm) = asp_trees(&c);
     let new_m = deploy_same_code(env, &m, (c.admin.clone(), ASP_MEMBERSHIP_LEVELS));
     let new_nm = deploy_same_code(env, &nm, (c.admin.clone(),));
+    // Non-empty trees, so their roots differ from the trees they replace.
+    let (old_m_root, old_nm_root) = (ASPMembershipClient::new(env, &m).get_root(), ASPNonMembershipClient::new(env, &nm).get_root());
+    ASPMembershipClient::new(env, &new_m).insert_leaf(&U256::from_u32(env, 0x1EAF));
+    ASPNonMembershipClient::new(env, &new_nm).insert_leaf(&U256::from_u32(env, 0x0BAD), &U256::from_u32(env, 1));
+    assert_ne!(ASPMembershipClient::new(env, &new_m).get_root(), old_m_root);
+    assert_ne!(ASPNonMembershipClient::new(env, &new_nm).get_root(), old_nm_root);
     c.pool.update_asp_membership(&new_m);
     c.pool.update_asp_non_membership(&new_nm);
     assert_eq!(asp_trees(&c), (new_m, new_nm));
@@ -788,6 +822,16 @@ fn adv_policy_flags_cannot_change_after_construction() {
 
 // ========== P-12 Liquidity ==========
 
+/// The withdrawal passes every pool check and fails in the token transfer.
+/// The Stellar Asset Contract's `BalanceError` is contract error 10, which
+/// the pool lets through and a client decodes as the pool's own code 10,
+/// `WrongExtHash` (see the PR #16 findings): the ext-data hash is checked to
+/// be right first, so that is the only way this call can answer 10.
+fn assert_token_balance_error(c: &Ctx, p: &Proof, ext: &ExtData) {
+    assert_eq!(p.ext_data_hash, c.pool.hash_ext_data(ext), "the ext-data hash is correct");
+    assert_eq!(err(c.pool.try_transact(p, ext, &Address::generate(&c.env))), Error::WrongExtHash, "the token's BalanceError (10)");
+}
+
 #[test]
 fn adv_withdrawal_above_the_pool_balance_fails_atomically() {
     let c = ctx();
@@ -800,7 +844,7 @@ fn adv_withdrawal_above_the_pool_balance_fails_atomically() {
 
     let (p, ext) = mk_tx(&c, 1, 2, -5_000_001, &recipient);
     accept_tx(&c, &p);
-    assert!(c.pool.try_transact(&p, &ext, &Address::generate(env)).is_err());
+    assert_token_balance_error(&c, &p, &ext);
     assert!(!c.pool.is_spent(&n(&c, 1)) && !c.pool.is_spent(&n(&c, 2)), "nullifiers not marked");
     assert_eq!(c.pool.get_root(), root, "no note inserted");
     assert_eq!((t.balance(&c.pool.address), t.balance(&recipient)), (5_000_000, 0));
@@ -828,7 +872,7 @@ fn adv_claim_beyond_liquidity_is_withdrawable_after_add_liquidity() {
     let recipient = Address::generate(env);
     let (p, ext) = mk_tx(&c, 0x5E, 0x5F, -20_000_000, &recipient);
     accept_tx(&c, &p);
-    assert!(c.pool.try_transact(&p, &ext, &Address::generate(env)).is_err());
+    assert_token_balance_error(&c, &p, &ext);
     assert!(!c.pool.is_spent(&n(&c, 0x5E)));
 
     StellarAssetClient::new(env, &c.token).mint(&c.admin, &20_000_000);
@@ -889,11 +933,20 @@ fn adv_expired_claim_nullifier_never_reads_as_unclaimed() {
     accept_in(&c, &p);
     c.pool.bridge_in(&p, &ext, &Address::generate(&c.env));
     let until = live_until(&c, &BridgeKey::ClaimNullifier(n(&c, 0xCA)));
+    let live_until_at_post = live_until(&c, &BridgeKey::RemoteRoot(remote_root(&c.env)));
     c.env.ledger().set_sequence_number(FAR_LEDGER);
     assert!(FAR_LEDGER > until);
     assert!(c.pool.is_claimed(&n(&c, 0xCA)));
     let (p, ext) = mk_in(&c, 0xCA, &remote_root(&c.env));
     assert_eq!(err(c.pool.try_bridge_in(&p, &ext, &Address::generate(&c.env))), Error::AlreadyClaimed);
+    // The posted remote root is archived too: it is restored, not read as
+    // unknown, so another message under it is still claimable.
+    assert!(FAR_LEDGER > live_until_at_post);
+    assert!(c.pool.is_known_remote_root(&remote_root(&c.env)));
+    let (p, ext) = mk_in(&c, 0xCB, &remote_root(&c.env));
+    accept_in(&c, &p);
+    c.pool.bridge_in(&p, &ext, &Address::generate(&c.env));
+    assert!(c.pool.is_claimed(&n(&c, 0xCB)));
 }
 
 #[test]
@@ -929,6 +982,9 @@ fn adv_pending_message_is_renewed_until_settlement() {
     c.pool.bridge_out(&p, &ext, &Address::generate(&c.env));
     let key = BridgeKey::Pending(msg.clone());
     let settle_ledger = c.env.ledger().sequence() + 50 * LEDGERS_PER_HOUR;
+    // The margin comes from the network's minimum TTL, not from the pool:
+    // `bridge_out` extends `Pending(C)` by at most a day (see the PR #16
+    // findings for task 2.6).
     assert!(live_until(&c, &key) > settle_ledger, "live until the settlement window opens");
 
     to_settle_time(&c, p.deadline_bucket);
@@ -985,6 +1041,8 @@ fn adv_bridge_out_refuses_an_insertion_into_a_full_outbox() {
 mod bridge_out_vk;
 #[path = "../../../deployments/zkross/circuit_keys/bridge_in_vk_const.rs"]
 mod bridge_in_vk;
+#[path = "../../../deployments/testnet/circuit_keys/policy_tx_2_2_gvk_T_vk_const.rs"]
+mod transact_vk;
 
 const OUT_VK_JSON: &str = include_str!("../../../deployments/zkross/circuit_keys/bridge_out_vk.json");
 const IN_VK_JSON: &str = include_str!("../../../deployments/zkross/circuit_keys/bridge_in_vk.json");
@@ -1008,6 +1066,11 @@ fn vk_from_consts(env: &Env, alpha: &[u8; 64], beta: &[u8; 128], gamma: &[u8; 12
 
 fn out_vk(env: &Env) -> VerificationKeyBytes {
     use bridge_out_vk::*;
+    vk_from_consts(env, &VK_ALPHA, &VK_BETA, &VK_GAMMA, &VK_DELTA, &VK_IC)
+}
+
+fn transact_vk(env: &Env) -> VerificationKeyBytes {
+    use transact_vk::*;
     vk_from_consts(env, &VK_ALPHA, &VK_BETA, &VK_GAMMA, &VK_DELTA, &VK_IC)
 }
 
@@ -1168,7 +1231,7 @@ fn real_ctx() -> Real {
 
 /// `real_ctx` without the remote root; `d` replaces the fixtures' D for the
 /// fixture printer, which must run before the fixtures exist.
-fn real_pool(d: Option<BabyJubJubPoint>) -> Real {
+fn real_pool(d: Option<(u32, u32)>) -> Real {
     let env = test_env();
     env.mock_all_auths();
     env.cost_estimate().budget().reset_unlimited();
@@ -1178,7 +1241,10 @@ fn real_pool(d: Option<BabyJubJubPoint>) -> Real {
     let token = Address::generate(&env);
     let setup = setup_test_contracts(&env);
     let transact_v = env.register(StrictVerifier, ());
-    let d = d.unwrap_or_else(|| BabyJubJubPoint { x: h(&env, fixtures::D[0]), y: h(&env, fixtures::D[1]) });
+    let d = match d {
+        Some((x, y)) => BabyJubJubPoint { x: U256::from_u32(&env, x), y: U256::from_u32(&env, y) },
+        None => BabyJubJubPoint { x: h(&env, fixtures::D[0]), y: h(&env, fixtures::D[1]) },
+    };
     env.register_at(
         &pool_id,
         PoolGvkContract,
@@ -1211,7 +1277,7 @@ fn real_pool(d: Option<BabyJubJubPoint>) -> Real {
 #[test]
 #[ignore = "fixture input printer: run through scripts/security/soroban-proof-fixtures.mjs"]
 fn real_proof_fixture_inputs() {
-    let r = real_pool(Some(BabyJubJubPoint { x: U256::from_u32(&test_env(), 1), y: U256::from_u32(&test_env(), 2) }));
+    let r = real_pool(Some((1, 2)));
     let hex = |u: &U256| {
         let mut b = [0u8; 32];
         u.to_be_bytes().copy_into_slice(&mut b);
@@ -1246,6 +1312,11 @@ fn fixtures_match_this_pool() {
     assert_eq!(h(env, fixtures::OUT_SIGNALS[44]), U256::from_u32(env, SEPOLIA));
     assert_eq!(h(env, fixtures::IN_SIGNALS[20]), U256::from_u32(env, SEPOLIA));
     assert_eq!(h(env, fixtures::IN_SIGNALS[21]), U256::from_u128(env, STELLAR_TESTNET));
+    let cfg = r.pool.get_bridge_config();
+    for (scale, asset) in [(fixtures::OUT_SIGNALS[41], fixtures::OUT_SIGNALS[42]), (fixtures::IN_SIGNALS[18], fixtures::IN_SIGNALS[19])] {
+        assert_eq!(h(env, scale), U256::from_u32(env, crate::SCALE), "{regen}");
+        assert_eq!(h(env, asset), cfg.asset_id, "{regen}");
+    }
 }
 
 #[test]
@@ -1359,12 +1430,14 @@ fn fq_be(b: &[u8]) -> Fq {
     Fq::from_be_bytes_mod_order(b)
 }
 
-/// A real proof of SPP's transact circuit, submitted with a valid
-/// `bridge_in`'s public values.
+/// A real proof of SPP's transact circuit, valid under the committed
+/// transact key, submitted with a valid `bridge_in`'s public values.
 #[test]
 fn adv_bridge_in_refuses_a_transact_proof() {
     let r = real_ctx();
     let e = &r.env;
+    let tv = e.register(TestVerifier, (transact_vk(e),));
+    assert!(TestVerifierClient::new(e, &tv).verify(&proof_of(e, &fixtures::TX_PROOF), &signals(e, &fixtures::TX_SIGNALS)), "a valid transact proof");
     let mut p = real_in(e, &fixtures::IN_PROOF, &fixtures::IN_SIGNALS);
     p.proof = proof_of(e, &fixtures::TX_PROOF);
     assert_eq!(err(r.pool.try_bridge_in(&p, &in_ext(e), &Address::generate(e))), Error::InvalidProof);

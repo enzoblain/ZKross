@@ -167,6 +167,7 @@ pub(crate) const IN_OTHER_D_SIGNALS: [&str; 23] = ${strs(i2.public_signals)};
 
 /// A zero-value transact.
 pub(crate) const TX_PROOF: [u8; 256] = ${bytes(t.proof)};
+pub(crate) const TX_SIGNALS: [&str; ${t.public_signals.length}] = ${strs(t.public_signals)};
 `;
 writeFileSync(out, rust);
 process.stdout.write(`wrote ${out}\n`);
