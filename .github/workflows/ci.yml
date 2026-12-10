@@ -120,6 +120,10 @@ jobs:
               - '.github/workflows/**'
             circuits:
               - 'spp/circuits/**'
+              # The circuits test crate builds against these.
+              - 'spp/Cargo.toml'
+              - 'spp/Cargo.lock'
+              - 'spp/rust-toolchain.toml'
               - 'scripts/circuits/**'
               - '.github/workflows/**'
 
