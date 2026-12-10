@@ -12,7 +12,8 @@
     "test:stellar": "VERIFIER_VK_JSON=\"$PWD/spp/deployments/testnet/circuit_keys/policy_tx_2_2_gvk_T_vk.json\" cargo test --manifest-path spp/Cargo.toml -p pool-gvk --locked",
     "test:frontend": "npm run test --workspace=apps/frontend",
     "test:indexer": "npm test --workspace=services/indexer",
-    "indexer": "npm run indexer --workspace=services/indexer --"
+    "indexer": "npm run indexer --workspace=services/indexer --",
+    "test:groth16-example": "npm test --prefix examples/groth16-soroban && cargo test --manifest-path examples/groth16-soroban/contract/Cargo.toml --locked"
   },
   "repository": {
     "type": "git",
