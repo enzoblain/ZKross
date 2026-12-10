@@ -19,7 +19,7 @@ Task 2.7 of [`docs/roadmap.md`](../roadmap.md), the evidence document for milest
 | 2.3 | Adversarial Solidity tests, `contracts/ethereum/test/ShieldedPoolAdversarial.t.sol` | [#15](https://github.com/enzoblain/ZKross/pull/15) | [run 48571365910](https://github.com/enzoblain/ZKross/actions/runs/48571365910) |
 | 2.2 | Adversarial Soroban tests, `spp/contracts/pool-gvk/src/test_adversarial.rs` | [#16](https://github.com/enzoblain/ZKross/pull/16) | [run 48572661092](https://github.com/enzoblain/ZKross/actions/runs/48572661092) |
 | 2.4 | Circuit mutations, [`scripts/circuits/mutation-report.md`](../../scripts/circuits/mutation-report.md) | [#17](https://github.com/enzoblain/ZKross/pull/17) | [run 48575143004](https://github.com/enzoblain/ZKross/actions/runs/48575143004) |
-| 2.6 | Fixes and outcomes of every finding | [#18](https://github.com/enzoblain/ZKross/pull/18) | [run 48647644514](https://github.com/enzoblain/ZKross/actions/runs/48647644514) |
+| 2.6 | Fixes and outcomes of every finding | [#18](https://github.com/enzoblain/ZKross/pull/18) | [run 48649783026](https://github.com/enzoblain/ZKross/actions/runs/48649783026) |
 
 Each run is the `ci` workflow on the pull request's last commit: all required jobs passed (jobs the change did not touch were skipped by the `changes` filter, which the final `Check every job passed or was skipped` job accepts). The same `ci` workflow, with its Ethereum, Stellar, bridge, indexer and circuit-mutation jobs, runs on every later pull request, so the tests stay enforced.
 
@@ -55,25 +55,25 @@ The contract is 63,905 bytes (48.8% of the 131,072-byte limit). The figures are 
 
 ## Findings and fixes
 
-All fixes are in pull request [#18](https://github.com/enzoblain/ZKross/pull/18) (five commits; the SHAs below are the pull request's, and the squash merge replaces them on `feature/hardening`). The full table with the severity of each finding is in [threat model section 7](threat-model.md#7-findings-for-task-26); section 7 records the outcome of each once #18 is merged.
+All fixes are in pull request [#18](https://github.com/enzoblain/ZKross/pull/18), squash-merged into `feature/hardening` as [`0069b59`](https://github.com/enzoblain/ZKross/commit/0069b59e7a376eeba280e1fa45fd25286675ceb7) (seven commits before the squash, listed in the pull request). The full table with the severity of each finding is in [threat model section 7](threat-model.md#7-findings-for-task-26); section 7 records the outcome of each.
 
 | Finding | Severity | Outcome | Commit |
 | --- | --- | --- | --- |
-| F-1 README said the poster and attester "cannot steal funds" | Docs | Fixed (in #13); the glossary had the same error, fixed in #18 | [`22ae054`](https://github.com/enzoblain/ZKross/commit/22ae0545bc1c3818cbd4f596ba47158d8cbab0f5) |
-| F-2 attester read Stellar events from the deploy ledger, which RPC no longer serves, so refunds never ran | High | Fixed: lists unsettled messages from the indexer and confirms each on its pool | [`f5b2878`](https://github.com/enzoblain/ZKross/commit/f5b28782f402d1b54460ff9e5f3e57954ebb877b), [`269f4d9`](https://github.com/enzoblain/ZKross/commit/269f4d92ab477aa856c0cfdb896a6ca513e79bbc) |
-| F-3 one failing message aborted the round | Medium | Fixed: per-message handling, failures retried | `f5b2878` |
-| F-4 claims read at the latest block | Medium | Fixed: read at the `finalized` block, after the deadline | `f5b2878` |
-| F-5 string proof and ext data passed to the Stellar CLI | Medium | Fixed: relayer requires JSON objects | `f5b2878` |
-| F-6 rate limit on the client-written `X-Forwarded-For` entry | Medium | Fixed: uses the proxy's (last) entry | `f5b2878` |
-| F-7 attester paid with the poster's key | Low | Fixed: own `SEPOLIA_ATTESTER_KEY` | `f5b2878`, [`eea13f4`](https://github.com/enzoblain/ZKross/commit/eea13f4d83a459b27e07c950c656740c8880bf96) |
-| F-8 no detection of a fabricated root or of a refund of a claimed message | High (detection) | Fixed: `/v1/status` `remoteRoots.unmatched`, and `npm run audit-settlements` for the GVK holder | `269f4d9`, `f5b2878` |
-| F-9 poster trusted one RPC for the root it posts | Medium | Fixed: posts only a root the indexer rebuilt identically | `f5b2878` |
-| F-10 service variables missing from `.env.example` | Docs | Fixed | `eea13f4` |
-| F-11 reads simulated as the pool admin | Medium | Fixed: role-less `zkross-reader` identity | `f5b2878`, `eea13f4` |
-| PR #16 review findings 1, 2, 4, 5 (Soroban nullifier TTL, pending TTL, deadline bound, token error decoding) | Low | Accepted: AR-17 to AR-20, each pinned by an `adv_*` test | `22ae054` |
-| PR #15 review findings (equal nullifiers left to the circuit, off-curve proofs burn verifier gas) | Low | Accepted: AR-21, AR-22 | `22ae054` |
-| PR #16 finding 3 (SPP admin functions not named) | Docs | Fixed: named in TA-12 and P-11 | `22ae054` |
-| PR #14 review nit (wrong script name in comments) | Nit | Fixed | [`f4e6576`](https://github.com/enzoblain/ZKross/commit/f4e65766a2d10b725bc35323ca174df0b4d82833) |
+| F-1 README said the poster and attester "cannot steal funds" | Docs | Fixed (in #13); the glossary had the same error, fixed in #18 | [`0069b59`](https://github.com/enzoblain/ZKross/commit/0069b59e7a376eeba280e1fa45fd25286675ceb7) |
+| F-2 attester read Stellar events from the deploy ledger, which RPC no longer serves, so refunds never ran | High | Fixed: lists unsettled messages from the indexer and confirms each on its pool | [`0069b59`](https://github.com/enzoblain/ZKross/commit/0069b59e7a376eeba280e1fa45fd25286675ceb7) |
+| F-3 one failing message aborted the round | Medium | Fixed: per-message handling, failures retried | [`0069b59`](https://github.com/enzoblain/ZKross/commit/0069b59e7a376eeba280e1fa45fd25286675ceb7) |
+| F-4 claims read at the latest block | Medium | Fixed: read at the `finalized` block, after the deadline | [`0069b59`](https://github.com/enzoblain/ZKross/commit/0069b59e7a376eeba280e1fa45fd25286675ceb7) |
+| F-5 string proof and ext data passed to the Stellar CLI | Medium | Fixed: relayer requires JSON objects | [`0069b59`](https://github.com/enzoblain/ZKross/commit/0069b59e7a376eeba280e1fa45fd25286675ceb7) |
+| F-6 rate limit on the client-written `X-Forwarded-For` entry | Medium | Fixed: uses the proxy's (last) entry | [`0069b59`](https://github.com/enzoblain/ZKross/commit/0069b59e7a376eeba280e1fa45fd25286675ceb7) |
+| F-7 attester paid with the poster's key | Low | Fixed: own `SEPOLIA_ATTESTER_KEY` | [`0069b59`](https://github.com/enzoblain/ZKross/commit/0069b59e7a376eeba280e1fa45fd25286675ceb7) |
+| F-8 no detection of a fabricated root or of a refund of a claimed message | High (detection) | Fixed: `/v1/status` `remoteRoots.unmatched`, and `npm run audit-settlements` for the GVK holder | [`0069b59`](https://github.com/enzoblain/ZKross/commit/0069b59e7a376eeba280e1fa45fd25286675ceb7) |
+| F-9 poster trusted one RPC for the root it posts | Medium | Fixed: posts only a root the indexer rebuilt identically | [`0069b59`](https://github.com/enzoblain/ZKross/commit/0069b59e7a376eeba280e1fa45fd25286675ceb7) |
+| F-10 service variables missing from `.env.example` | Docs | Fixed | [`0069b59`](https://github.com/enzoblain/ZKross/commit/0069b59e7a376eeba280e1fa45fd25286675ceb7) |
+| F-11 reads simulated as the pool admin | Medium | Fixed: role-less `zkross-reader` identity | [`0069b59`](https://github.com/enzoblain/ZKross/commit/0069b59e7a376eeba280e1fa45fd25286675ceb7) |
+| PR #16 review findings 1, 2, 4, 5 (Soroban nullifier TTL, pending TTL, deadline bound, token error decoding) | Low | Accepted: AR-17 to AR-20, each pinned by an `adv_*` test | [`0069b59`](https://github.com/enzoblain/ZKross/commit/0069b59e7a376eeba280e1fa45fd25286675ceb7) |
+| PR #15 review findings (equal nullifiers left to the circuit, off-curve proofs burn verifier gas) | Low | Accepted: AR-21, AR-22 | [`0069b59`](https://github.com/enzoblain/ZKross/commit/0069b59e7a376eeba280e1fa45fd25286675ceb7) |
+| PR #16 finding 3 (SPP admin functions not named) | Docs | Fixed: named in TA-12 and P-11 | [`0069b59`](https://github.com/enzoblain/ZKross/commit/0069b59e7a376eeba280e1fa45fd25286675ceb7) |
+| PR #14 review nit (wrong script name in comments) | Nit | Fixed | [`0069b59`](https://github.com/enzoblain/ZKross/commit/0069b59e7a376eeba280e1fa45fd25286675ceb7) |
 
 Each fixed finding has a named test in `services/bridge/src/` or `services/indexer/src/` (listed in [threat model section 8](threat-model.md#8-test-plan-by-task), *2.6 Fixes*). The fixes were checked offline only; the services have not been run against testnet since.
 
