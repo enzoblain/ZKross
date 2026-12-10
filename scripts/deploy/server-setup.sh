@@ -10,7 +10,11 @@
 # - The service runs under systemd (zkross-bridge), restarts on failure and
 #   at boot. Logs: journalctl -u zkross-bridge -f
 # - The refund attester also runs (zkross-refund-attester) when the .env
-#   holds its keys (ZKROSS_ATTESTER_KEY, ZKROSS_GVK_PRIV).
+#   holds its keys (ZKROSS_ATTESTER_KEY, ZKROSS_GVK_PRIV, SEPOLIA_ATTESTER_KEY,
+#   STELLAR_ATTESTER_SECRET).
+# - The root poster and the refund attester read the indexer at
+#   ZKROSS_INDEXER_URL (default http://127.0.0.1:8790): without a reachable
+#   indexer, no root is posted and nothing is settled.
 # The VM's firewall must allow ports 80 and 443 (Oracle: VCN security list;
 # AWS: security group; this script opens the VM's own iptables/ufw).
 set -euo pipefail
@@ -73,10 +77,10 @@ add_identity() { printf '%s\n' "$2" | stellar keys add "$1" --secret-key --overw
 add_identity zkross-poster "$(val STELLAR_POSTER_SECRET)"
 add_identity zkross-relayer "$(val STELLAR_RELAYER_SECRET)"
 has STELLAR_ATTESTER_SECRET && add_identity zkross-attester "$(val STELLAR_ATTESTER_SECRET)"
-# The services read the pools by simulating as "zkross-deployer"; any funded
-# account works, so the poster's key stands in and the pool admin's key
-# (STELLAR_DEPLOYER_SECRET) never needs to be on the server.
-add_identity zkross-deployer "$(val STELLAR_POSTER_SECRET)"
+# The services read the pools by simulating as "zkross-reader", an account
+# with no pool role; without STELLAR_READER_SECRET the poster's key stands in.
+# The pool admin's key (STELLAR_DEPLOYER_SECRET) is never on the server.
+if has STELLAR_READER_SECRET; then add_identity zkross-reader "$(val STELLAR_READER_SECRET)"; else add_identity zkross-reader "$(val STELLAR_POSTER_SECRET)"; fi
 
 step "Relayer settings in .env"
 set_env() { grep -v "^$1=" "$ENV" > "$ENV.tmp" || true; echo "$1=$2" >> "$ENV.tmp"; mv "$ENV.tmp" "$ENV"; chmod 600 "$ENV"; }
@@ -113,7 +117,8 @@ EOF
 unit zkross-bridge "bridge service (relayer + root poster)" service
 sudo systemctl daemon-reload
 sudo systemctl enable --now zkross-bridge >/dev/null
-if has ZKROSS_ATTESTER_KEY && has ZKROSS_GVK_PRIV && has STELLAR_ATTESTER_SECRET; then
+has ZKROSS_INDEXER_URL || echo "! ZKROSS_INDEXER_URL is not set: the root poster and the refund attester read the indexer on 127.0.0.1:8790."
+if has ZKROSS_ATTESTER_KEY && has ZKROSS_GVK_PRIV && has STELLAR_ATTESTER_SECRET && has SEPOLIA_ATTESTER_KEY; then
   unit zkross-refund-attester "refund attester" refund-attester
   sudo systemctl daemon-reload
   sudo systemctl enable --now zkross-refund-attester >/dev/null

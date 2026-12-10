@@ -24,7 +24,7 @@ browser or in the services:
 | "Recover from chain" | `apps/frontend/src/lib/recovery.ts` | every note with its encrypted output (`publishedNotes`), every bridge out with its encrypted payloads (`publishedBridgeOuts`) |
 | Admin view | `apps/frontend/src/lib/admin-ledger.ts` | every pool event of both chains, plus each transaction's sender, time and USDC movements (Horizon, Sepolia receipts) |
 | Liquidity page | `apps/frontend/src/pages/liquidity-page.tsx` | every `LiquidityAdded` event |
-| Refund attester | `services/bridge/src/refund-attester.ts` | every bridge out of both pools |
+| Refund attester | `services/bridge/src/refund-attester.ts` | every bridge out of both pools (from the indexer since task 2.6) |
 
 Stellar RPC keeps events for 120,960 ledgers (about 7 days). On Stellar every
 one of these reads starts at the pool's deploy ledger (`5387782`), so once
@@ -374,11 +374,11 @@ same `indexedTo`.
 | Route | Answer | Used by |
 | --- | --- | --- |
 | `GET /health` | `{ "ok": true }` while both ingesters finished a step within the last 2 minutes, else HTTP 503 with the reason | monitoring (task 3.2), `scripts/dev.sh` |
-| `GET /v1/status` | per chain: `indexedTo`, `head` (chain head seen), `lag` (ledgers or blocks), `verified` and `verifiedAt`, `check` (the last root check), `checkError`, `reorgs` (Sepolia rollbacks so far), counts of `notes`, `bridgeOuts` and `events`, `source` (`data-lake` or `rpc`), `stalled`, `lastError` | the app (fallback decision), the Admin view header |
+| `GET /v1/status` | per chain: `indexedTo`, `head` (chain head seen), `lag` (ledgers or blocks), `verified` and `verifiedAt`, `check` (the last root check), `checkError`, `reorgs` (Sepolia rollbacks so far), counts of `notes`, `bridgeOuts` and `events`, `source` (`data-lake` or `rpc`), `stalled`, `lastError`, `remoteRoots` (`{ posted, unmatched, pairedOutboxCount }`: the remote roots posted on this chain that are not the root of any whole-bridge-out prefix of the paired pool's indexed outbox; see "Remote-root check") | the app (fallback decision), the Admin view header, the root poster (`verified`), monitoring |
 | `GET /v1/:chain/events` | every event: `seq`, `id`, `ledger`, `txHash`, `time` (null until the transaction's details are stored), `name`, `data` (the canonical fields of "Event kinds", snake case) | debugging, other clients |
 | `GET /v1/:chain/transactions` | every transaction touching the pool, oldest first: `seq` (its first event's), `hash`, `ledger`, `time`, `sender`, `usdc` (`{from, to, amount}` list), and its `events` (as above) | Admin view (`admin-ledger.ts` `loadLedger`, replacing `poolEvents`/`allPoolLogs` and the per-transaction `txDetails` calls) |
 | `GET /v1/:chain/notes` | `seq`, `index`, `commitment`, `encryptedOutput`, `gvkCiphertext`, `txHash`, `ledger` | recovery (`publishedNotes`), proofs (`noteLeaves`) |
-| `GET /v1/:chain/bridge-outs` | `seq`, `bridgeMessage`, `outboxIndex`, `deadlineBucket`, `refundCommitment`, `encryptedRefund`, `encryptedBridgeMessage`, `refundCiphertext`, `bridgeCiphertext`, `txHash`, `ledger` | recovery (`publishedBridgeOuts`), proofs (`outboxLeaves`), refund attester later |
+| `GET /v1/:chain/bridge-outs` | `seq`, `bridgeMessage`, `outboxIndex`, `deadlineBucket`, `refundCommitment`, `encryptedRefund`, `encryptedBridgeMessage`, `refundCiphertext`, `bridgeCiphertext`, `settlement` (`finalized`, `refunded`, or null while pending), `txHash`, `ledger` | recovery (`publishedBridgeOuts`), proofs (`outboxLeaves`), refund attester, settlement audit |
 | `GET /v1/:chain/trees/notes?count=<n>` | `{ count, root, leaves, indexedTo }` for the first `count` leaves (default: all) | proofs (`noteLeaves`; the prover takes the whole leaf list today) |
 | `GET /v1/:chain/trees/notes/paths/:index?count=<n>` | `{ index, leaf, root, count, siblings, indexedTo }` (20 siblings, leaf level first) under the first `count` leaves | clients that prove from a path instead of every leaf |
 | `GET /v1/:chain/trees/outbox?count=<n>` | as for notes, over the outbox tree (`C` at even indexes, `0` after each) | claims (`outboxLeaves`, `knownPrefix` in `bridge-flow.ts`) |
@@ -747,8 +747,24 @@ machine: the VM (M3) is the lasting answer.
 ## Other readers, after M1
 
 - The **refund attester** (`services/bridge/src/refund-attester.ts`) lists
-  Stellar bridge outs with `getEvents` from the deploy ledger, which fails for
-  the same reason as the app. It can read `/v1/stellar/bridge-outs` and
-  `/v1/ethereum/bridge-outs` instead; not part of an M1 task.
-- The **root poster** reads only current contract state (roots, outbox
-  counts) and does not need the indexer.
+  the unsettled bridge outs of both pools from `/v1/:chain/bridge-outs`
+  (task 2.6, threat model F-2), then confirms each is pending on its pool
+  before signing anything.
+- The **root poster** reads the roots and outbox counts from the pools, and
+  posts a root only when `/v1/:chain/trees/outbox?count=<n>` gives the same
+  root and `/v1/status` reports no mismatch for that chain (F-9).
+- The **settlement audit** (`services/bridge/src/audit-settlements.ts`)
+  reads the refunded bridge outs and the other chain's `bridge_in` events
+  (F-8).
+
+## Remote-root check
+
+`/v1/status` compares every `remote_root_posted` root of a chain with the
+outbox the indexer rebuilt for the paired pool: a root the poster may post is
+the outbox root after a whole number of bridge outs (an even leaf count,
+never zero). A root that is none of them is listed in `remoteRoots.unmatched`
+and logged. One can stay there for a moment when the poster ran ahead of the
+indexer of the paired chain; one that stays once that chain has caught up was
+never an outbox root of the paired pool, the sign that the root poster
+(threat model TA-3) failed. The check is recomputed only when the posted roots
+or the paired outbox change.

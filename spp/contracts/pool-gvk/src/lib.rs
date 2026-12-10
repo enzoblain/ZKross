@@ -14,3 +14,6 @@ mod test;
 
 #[cfg(test)]
 mod test_bridge;
+
+#[cfg(test)]
+mod test_adversarial;
