@@ -80,6 +80,7 @@ jobs:
       indexer: ${{ steps.filter.outputs.indexer }}
       ethereum: ${{ steps.filter.outputs.ethereum }}
       stellar: ${{ steps.filter.outputs.stellar }}
+      groth16-example: ${{ steps.filter.outputs.groth16-example }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -114,6 +115,9 @@ jobs:
             stellar:
               - 'spp/**'
               - 'package.json'
+              - '.github/workflows/**'
+            groth16-example:
+              - 'examples/groth16-soroban/**'
               - '.github/workflows/**'
 
   frontend:
@@ -196,11 +200,56 @@ jobs:
           workspaces: spp
       - run: npm run test:stellar
 
+  # Standalone example: its own npm project and Cargo workspace, no network
+  # access needed beyond installing dependencies.
+  groth16-example:
+    needs: changes
+    if: needs.changes.outputs.groth16-example == 'true'
+    name: Groth16 on Soroban example (encoder, contract, page)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: examples/groth16-soroban
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          # Vite 8 needs Node.js 20.19 or later.
+          node-version: 22
+          cache: npm
+          cache-dependency-path: examples/groth16-soroban/package-lock.json
+      - run: npm ci
+      # contract/rust-toolchain.toml pins the toolchain; rustup installs it.
+      # The cache also keeps the circom binary installed below.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: examples/groth16-soroban/contract
+      - name: Install circom (VERSIONS.md)
+        working-directory: .
+        run: command -v circom || cargo install --locked --git https://github.com/iden3/circom --tag v2.2.3 circom
+      # Keys are not committed: make fresh ones, then prove with them and
+      # check the encoder against the committed fixtures.
+      - run: npm run setup
+      - run: npm test
+      - run: npm run build
+      - name: Lint and test the contract
+        working-directory: examples/groth16-soroban/contract
+        run: |
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
+      # soroban-sdk refuses a plain cargo build of the WASM: it must go
+      # through the Stellar CLI, pinned like VERSIONS.md.
+      - uses: stellar/stellar-cli@v28.1.0
+      - name: Build the contract WASM
+        working-directory: examples/groth16-soroban/contract
+        run: stellar contract build --locked
+
   # The only required status check. Fails if any job above failed or was
   # cancelled; skipped jobs (unchanged components, pr-title on push) pass.
   ci:
     if: always()
-    needs: [pr-title, secrets, changes, frontend, relayer, indexer, ethereum, stellar]
+    needs: [pr-title, secrets, changes, frontend, relayer, indexer, ethereum, stellar, groth16-example]
     runs-on: ubuntu-latest
     steps:
       - name: Check every job passed or was skipped

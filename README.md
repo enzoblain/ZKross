@@ -414,6 +414,7 @@ cd spp && cargo test -p pool-gvk                      # Stellar pool and bridge
 cd spp && cargo test -p circuits --release prove_bridge  # bridge circuits with real proofs
 cd services/bridge && npm test                        # relayer (needs the .env keys)
 npm run test:indexer                                  # indexer: ingestion on recorded ledgers, pages and logs; trees and API against recorded Sepolia roots
+npm run test:groth16-example                          # standalone Groth16-on-Soroban example: setup (needs circom), encoder, contract
 ```
 
 **End to end on the live testnets** (the bridge service must be running):
@@ -439,6 +440,7 @@ prover/               zkross-prover (Rust) and its WebAssembly build
 services/bridge/      Relayer, root poster, refund attester
 services/indexer/     Persistent indexer: both pools' event history in SQLite, verified trees and a read-only HTTP API (see docs/indexer.md)
 scripts/              Build, deployment, end-to-end and dev scripts
+examples/groth16-soroban/  Standalone "Groth16 on Soroban" reference: Circom circuit, browser prover, Soroban verifier, Freighter
 PLAN.md               Build plan and design decisions
 SPEC.md               Formats, encodings and test vectors
 VERSIONS.md           Pinned versions, including the SPP commit and our changes to it

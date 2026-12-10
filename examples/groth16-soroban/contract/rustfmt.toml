@@ -1,0 +1,2 @@
+# Default style; stops rustfmt from picking up a parent configuration.
+edition = "2024"

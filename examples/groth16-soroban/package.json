@@ -1,0 +1,25 @@
+{
+  "name": "groth16-soroban-example",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Minimal Circom + Groth16 proof verified by a Soroban contract on Stellar testnet",
+  "type": "module",
+  "license": "Apache-2.0",
+  "scripts": {
+    "setup": "bash scripts/setup.sh",
+    "prove": "node scripts/prove.mjs",
+    "fixtures": "node scripts/fixtures.mjs",
+    "test": "node --test test/*.test.mjs",
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@stellar/freighter-api": "6.0.1",
+    "@stellar/stellar-sdk": "17.5.0",
+    "buffer": "6.0.3",
+    "snarkjs": "0.7.6"
+  },
+  "devDependencies": {
+    "vite": "8.4.2"
+  }
+}
