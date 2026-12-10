@@ -5,8 +5,10 @@
 // are recorded as spent; a bridge out still waiting for its claim becomes a
 // transfer to resume, kept in the private balance on arrival (its public
 // recipient is not recorded on-chain).
-// Limit: Stellar RPC keeps about 7 days of events, so older Stellar notes are
-// not found.
+// History comes from the indexer (indexer.ts) when it is fit to read, with the
+// last ledgers or blocks from RPC; otherwise from RPC alone. Limit of that
+// fallback: Stellar RPC keeps about 7 days of events, so older Stellar notes
+// are not found (`Recovered.limited`).
 import { toNoteAmount } from './amounts'
 import { chainId, isDeployed, protocol } from './config'
 import { type IdentityWallet, type NoteKey, noteKey } from './keys'
@@ -23,6 +25,12 @@ export type Recovered = {
   balance: Record<NetworkId, bigint>
   /** Bridge outs waiting for their claim, now resumable from Activity. */
   transfers: number
+  /** Where each chain's history was read from. */
+  sources: Partial<Record<NetworkId, 'indexer' | 'rpc'>>
+  /** Chains read from RPC alone whose history is cut to RPC's window (about 7 days). */
+  limited: NetworkId[]
+  /** Why the indexer was not used, per chain read from RPC alone. */
+  indexerErrors: Partial<Record<NetworkId, string>>
 }
 
 const NETWORKS: NetworkId[] = ['ethereum', 'stellar']
@@ -48,13 +56,18 @@ export async function findPublishedNote(network: NetworkId, key: NoteKey, amount
 
 export async function recoverFromChain(identity: IdentityWallet, update: (message: string) => void = () => {}): Promise<Recovered> {
   const key = await noteKey(identity.network, identity.address)
-  const found: Recovered = { notes: 0, balance: { ethereum: 0n, stellar: 0n }, transfers: 0 }
+  const found: Recovered = { notes: 0, balance: { ethereum: 0n, stellar: 0n }, transfers: 0, sources: {}, limited: [], indexerErrors: {} }
 
   for (const network of NETWORKS) {
     if (!isDeployed(network)) continue
     const pool = pools[network]
+    update(`Reading ${networkMeta[network].shortName} history…`)
+    const history = await pool.publishedHistory()
+    found.sources[network] = history.source
+    if (history.limited) found.limited.push(network)
+    if (history.indexerError) found.indexerErrors[network] = history.indexerError
     update(`Looking for your notes on ${networkMeta[network].shortName}…`)
-    for (const p of await pool.publishedNotes()) {
+    for (const p of history.notes) {
       const note = readNote(await prover.decryptFrom(key.encSk, p.data))
       if (!note || note.amount === 0n) continue
       // The payload is chosen by whoever sent the transaction: trust it only
@@ -72,7 +85,7 @@ export async function recoverFromChain(identity: IdentityWallet, update: (messag
 
     update(`Looking for your bridge transfers from ${networkMeta[network].shortName}…`)
     const to = otherNetwork(network)
-    for (const b of await pool.publishedBridgeOuts()) {
+    for (const b of history.bridgeOuts) {
       const m = readBridge(await prover.decryptFrom(key.encSk, b.data))
       if (!m) continue
       if (store.transfers().some((t) => t.bridgeMessage && BigInt(t.bridgeMessage) === BigInt(b.message))) continue

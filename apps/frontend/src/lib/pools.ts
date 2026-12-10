@@ -5,6 +5,7 @@
 import type { Address } from 'viem'
 
 import * as eth from './eth'
+import { type IndexedHistory, indexedHistory, IndexerUnavailable } from './indexer'
 import { relay } from './relayer'
 import type { NetworkId } from './networks'
 import * as stellar from './stellar'
@@ -37,6 +38,49 @@ export type PublishedNote = { index: number; commitment: Hex; data: Hex }
 /** A bridge out as published, with its encrypted payloads. */
 export type PublishedBridgeOut = { message: Hex; deadline: bigint; refundCommitment: Hex; refund: Hex; data: Hex }
 
+/** Where a pool's history came from: the indexer plus an RPC tail, or RPC alone. */
+export type History = {
+  notes: PublishedNote[]
+  bridgeOuts: PublishedBridgeOut[]
+  source: 'indexer' | 'rpc'
+  /** Why the indexer was not used (source `rpc`), for the page to show. */
+  indexerError?: string
+  /** Stellar RPC only: it keeps about 7 days, so older history is missing. */
+  limited: boolean
+}
+
+type Wanted = 'notes' | 'all'
+type RpcRead = (from?: number) => Promise<{ notes: PublishedNote[]; bridgeOuts: PublishedBridgeOut[]; limited: boolean }>
+
+/**
+ * The indexer's lists up to what it indexed, then the few ledgers or blocks
+ * after it from RPC (deduplicated by the lists' keys); RPC alone, from the
+ * deploy, if the indexer cannot be used, fails while read, or leaves a hole
+ * (the tail start is older than RPC keeps).
+ */
+export async function readHistory(fromIndexer: () => Promise<IndexedHistory>, fromRpc: RpcRead): Promise<History> {
+  let indexed: IndexedHistory
+  let tail: Awaited<ReturnType<RpcRead>>
+  try {
+    indexed = await fromIndexer()
+    tail = await fromRpc(indexed.to + 1)
+    if (tail.limited) throw new IndexerUnavailable('the indexer is too far behind for RPC to cover the rest')
+  } catch (error) {
+    if (!(error instanceof IndexerUnavailable)) throw error
+    return { ...(await fromRpc()), source: 'rpc', indexerError: error.message }
+  }
+  const notes = new Map(indexed.notes.map((n) => [n.index, n]))
+  for (const n of tail.notes) notes.set(n.index, n)
+  const outs = new Map(indexed.bridgeOuts.map((b) => [BigInt(b.message), b]))
+  for (const b of tail.bridgeOuts) outs.set(BigInt(b.message), b)
+  return {
+    notes: [...notes.values()].sort((a, b) => a.index - b.index),
+    bridgeOuts: [...outs.values()],
+    source: 'indexer',
+    limited: false,
+  }
+}
+
 export type Pool = {
   network: NetworkId
   /** The admin's Global View Key `D`, read from the pool (never from the user). */
@@ -61,6 +105,8 @@ export type Pool = {
   publishedNotes(): Promise<PublishedNote[]>
   /** Every bridge out with its encrypted payloads, for recovery. */
   publishedBridgeOuts(): Promise<PublishedBridgeOut[]>
+  /** Both lists from the indexer when it is fit to read, else from RPC alone. */
+  publishedHistory(): Promise<History>
   /** Public USDC of an account, or null without a Stellar trustline. */
   usdcBalance(account: string): Promise<bigint | null>
   poolUsdcBalance(): Promise<bigint>
@@ -82,6 +128,16 @@ const ethTransactExt = (recipient: string, extAmount: bigint, enc: Payloads) => 
   extAmount,
   ...ethExt(enc),
 })
+
+const ethereumHistory = (wanted: Wanted = 'all') =>
+  readHistory(
+    () => indexedHistory('ethereum', wanted),
+    async (from) => {
+      const fromBlock = from === undefined ? undefined : BigInt(from)
+      const [notes, bridgeOuts] = await Promise.all([eth.publishedNotes(fromBlock), wanted === 'all' ? eth.publishedBridgeOuts(fromBlock) : []])
+      return { notes, bridgeOuts, limited: false }
+    },
+  )
 
 const ethereumPool: Pool = {
   network: 'ethereum',
@@ -119,8 +175,9 @@ const ethereumPool: Pool = {
     via === 'relayer'
       ? relay('ethereum', 'bridgeIn', { proof: ethBridgeInProof(proof), extData: ethExt(enc) })
       : eth.sendPool(account as Address, 'bridgeIn', [ethBridgeInProof(proof), ethExt(enc)]),
-  publishedNotes: eth.publishedNotes,
-  publishedBridgeOuts: eth.publishedBridgeOuts,
+  publishedNotes: async () => (await ethereumHistory('notes')).notes,
+  publishedBridgeOuts: async () => (await ethereumHistory()).bridgeOuts,
+  publishedHistory: () => ethereumHistory(),
   usdcBalance: (account) => eth.usdcBalance(account as Address),
   poolUsdcBalance: eth.poolUsdcBalance,
   liquidityAdded: eth.liquidityAdded,
@@ -139,6 +196,16 @@ const stellarTransactExt = (recipient: string, extAmount: bigint, enc: Payloads)
 
 const stellarHash = async (method: string, ext: object) =>
   stellar.bytesHex(await stellar.viewPool<Uint8Array>(method, { ext_data: ext }))
+
+const stellarHistory = (wanted: Wanted = 'all') =>
+  readHistory(
+    () => indexedHistory('stellar', wanted),
+    async (from) => {
+      let limited = false
+      const events = await stellar.poolEvents(from, () => (limited = true))
+      return { notes: stellar.publishedNotes(events), bridgeOuts: wanted === 'all' ? stellar.publishedBridgeOuts(events) : [], limited }
+    },
+  )
 
 const stellarPool: Pool = {
   network: 'stellar',
@@ -178,8 +245,9 @@ const stellarPool: Pool = {
     const args = { proof: stellarBridgeInProof(proof), ext_data: stellarExt(enc) }
     return via === 'relayer' ? relay('stellar', 'bridge_in', args) : stellar.sendPool(account, 'bridge_in', { ...args, sender: account })
   },
-  publishedNotes: async () => stellar.publishedNotes(await stellar.poolEvents()),
-  publishedBridgeOuts: async () => stellar.publishedBridgeOuts(await stellar.poolEvents()),
+  publishedNotes: async () => (await stellarHistory('notes')).notes,
+  publishedBridgeOuts: async () => (await stellarHistory()).bridgeOuts,
+  publishedHistory: () => stellarHistory(),
   usdcBalance: stellar.usdcBalance,
   poolUsdcBalance: stellar.poolUsdcBalance,
   liquidityAdded: async () => stellar.liquidityAdded(await stellar.poolEvents()),

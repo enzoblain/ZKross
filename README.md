@@ -148,7 +148,7 @@ every 2 hours per address and chain). Stellar accounts need a USDC trustline.
 | **Activity** | Your transfers, stored in this browser, with explorer links. Unfinished transfers resume here. Export a backup of your notes. |
 | **Privacy** | What is hidden and what stays public. |
 | **Compliance** | How the auditor's Global View Key works. |
-| **Admin** | Every pool transaction on both chains, as the public sees it and, with the view key, as the auditor sees it. |
+| **Admin** | Every pool transaction on both chains, as the public sees it and, with the view key, as the auditor sees it. Reads the local indexer when it runs, so transfers older than Stellar RPC's 7 days stay listed (the page says where its data came from). |
 
 **A first transfer**
 
@@ -162,9 +162,11 @@ every 2 hours per address and chain). Stellar accounts need a USDC trustline.
 > Your notes are kept in this browser and also published on-chain, encrypted
 > to your identity's key. On a new device, or after clearing site data, use
 > **Recover from chain** on the Balance page: one signature from your identity
-> wallet rebuilds your balance and any transfer waiting for its claim. (Stellar
-> notes older than about 7 days, which the public Stellar RPC no longer serves,
-> can only come from an Activity backup.)
+> wallet rebuilds your balance and any transfer waiting for its claim. History
+> is read from the indexer (`VITE_INDEXER_URL`, `npm run indexer`) when it is
+> running and verified, and from public RPC otherwise; without the indexer,
+> Stellar notes older than about 7 days, which the public Stellar RPC no longer
+> serves, can only come from an Activity backup.
 
 ## Privacy model
 
@@ -259,20 +261,24 @@ and live in the git-ignored `.env` at the repo root.
 
 ```sh
 npm install
-npm start                    # bridge service (relayer + root poster) and the site
+npm start                    # bridge service (relayer + root poster), indexer and the site
 npm start -- --site-only     # only the site
 npm start -- --service-only  # only the service
 ```
 
-The site opens on <http://127.0.0.1:5173> and the relayer listens on
-<http://127.0.0.1:8788>. `scripts/dev.sh` first checks what is missing
+The site opens on <http://127.0.0.1:5173>, the relayer listens on
+<http://127.0.0.1:8788> and the event indexer on <http://127.0.0.1:8790>.
+To keep the indexer running in the background on macOS (it then survives a
+closed terminal and a reboot, and `npm start` reuses it):
+`bash scripts/indexer/launchd.sh install` (details in
+[`docs/indexer.md`](docs/indexer.md)). `scripts/dev.sh` first checks what is missing
 (`.env`, the browser prover files, a busy port) and says
 how to fix it. Ctrl+C stops everything.
 
 The browser prover and circuit files must be staged once in
 `apps/frontend/public/zk`: `bash scripts/build/stage-zk.sh` (or
 `scripts/build/sync-frontend.sh` for the WSL build mirror). Without them the
-site loads but cannot generate proofs. The refund attester runs separately:
+site loads but cannot generate proofs. Rebuild them with the same command after any change to `prover/`: a stale build lacks `encryptionKey`. The refund attester runs separately:
 `npm run refund-attester` in `services/bridge`.
 
 ### Windows (WSL2)
@@ -407,6 +413,7 @@ cd contracts/ethereum && forge test                   # Ethereum pool and bridge
 cd spp && cargo test -p pool-gvk                      # Stellar pool and bridge
 cd spp && cargo test -p circuits --release prove_bridge  # bridge circuits with real proofs
 cd services/bridge && npm test                        # relayer (needs the .env keys)
+npm run test:indexer                                  # indexer: ingestion on recorded ledgers, pages and logs; trees and API against recorded Sepolia roots
 ```
 
 **End to end on the live testnets** (the bridge service must be running):
@@ -430,6 +437,7 @@ contracts/ethereum/   Foundry project: ShieldedPool, verifiers, Poseidon2, Merkl
 spp/                  SPP at a pinned commit, with the Stellar bridge and the bridge circuits
 prover/               zkross-prover (Rust) and its WebAssembly build
 services/bridge/      Relayer, root poster, refund attester
+services/indexer/     Persistent indexer: both pools' event history in SQLite, verified trees and a read-only HTTP API (see docs/indexer.md)
 scripts/              Build, deployment, end-to-end and dev scripts
 PLAN.md               Build plan and design decisions
 SPEC.md               Formats, encodings and test vectors

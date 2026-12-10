@@ -19,6 +19,7 @@ All builds run inside WSL2 (Ubuntu 26.04.1 LTS).
 | Rust | 1.97.1 | Set by SPP's `rust-toolchain.toml`, targets `wasm32v1-none`, `wasm32-unknown-unknown` |
 | Stellar CLI | 28.1.0 (`c0f4d0da`) | Prebuilt binary from stellar-cli's `install.sh` |
 | Node.js | 20.20.2 (npm 10.8.2) | Installed with nvm |
+| better-sqlite3 | ^12 (SQLite) | `services/indexer` storage; native module, prebuilt binaries for Node.js 20 on macOS and Linux |
 | snarkjs | 0.7.6 | `npm install -g snarkjs` |
 | Foundry (forge, anvil) | 1.8.6 (`6bad0a66`) | Installed with `foundryup` |
 | solc | 0.8.37 | Pinned in `contracts/ethereum/foundry.toml` |
