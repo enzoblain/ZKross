@@ -4,9 +4,11 @@
 # the repo's .env (git-ignored, mode 600) and are never printed.
 #
 #   Stellar: deployer (pool admin), poster (root poster), relayer, attester
-#            (submits refund/finalize), alice, bob, fresh; USDC trustlines for
+#            (submits refund/finalize), reader (no role: the services simulate
+#            their pool reads as it), alice, bob, fresh; USDC trustlines for
 #            the accounts that receive USDC (deployer, alice, fresh).
-#   Sepolia: deployer, poster, user (new random keys; fund them yourself).
+#   Sepolia: deployer, poster, attester (pays the refund attester's
+#            settlements), user (new random keys; fund them yourself).
 #   Shared:  the refund attester's secp256k1 key and the Global View Key
 #            admin scalar.
 set -euo pipefail
@@ -29,7 +31,7 @@ put() {
 }
 
 # ---------- Stellar ----------
-for role in deployer poster relayer attester alice bob fresh; do
+for role in deployer poster relayer attester reader alice bob fresh; do
   id="zkross-$role"
   if ! stellar keys address "$id" >/dev/null 2>&1; then
     stellar keys generate "$id" --network "$NET" --fund >/dev/null
@@ -53,7 +55,7 @@ for role in deployer alice fresh; do
 done
 
 # ---------- Sepolia (new random keys) ----------
-for role in DEPLOYER POSTER USER; do
+for role in DEPLOYER POSTER ATTESTER USER; do
   if ! has "SEPOLIA_${role}_KEY"; then
     json=$(cast wallet new --json)
     put "SEPOLIA_${role}_KEY" "$(echo "$json" | jq -r "$WALLET.private_key")"
