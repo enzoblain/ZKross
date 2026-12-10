@@ -468,6 +468,7 @@ and the collected circuits). The others keep the strict mock verifiers.
 | G1 | `lowOrderCheck.out === 0` in `globalViewKey.circom` (low-order `D`) | `gvk_rejects_a_low_order_view_key` | C-9 |
 | G2 | `sCheck.out === 0` in `globalViewKey.circom` (shared secret at the identity) | `gvk_rejects_a_degenerate_shared_secret` | C-9 |
 | G1+G2 | Both GVK guards above | `gvk_rejects_a_low_order_view_key` | C-9 |
+| G1+G2b | Both GVK guards above | `gvk_rejects_a_degenerate_shared_secret` | C-9 |
 | M1 | `indexBits.in <== pathIndices` in `merkleProof.circom` (path index aliasing) | `bridge_out_rejects_a_path_index_of_two_to_the_20` | C-1 |
 
 Each `<==` mutant becomes `<--` with a wrong value, as the existing entries do,
@@ -480,7 +481,8 @@ other. A low-order `D` makes `8·D` the identity, which circomlib's
 `EscalarMulAny` maps to `S = (0, 1)`, so G2's check still refuses it without
 G1's; without G2's, `S = (0, 1)` needs a low-order `D` (refused by G1's) or
 `r = 0 mod l`, a Poseidon2 output no prover can choose. `mutate.mjs` reports
-them as surviving with this reason and kills G1+G2, which removes both. Task 2.4 also runs
+them as surviving with this reason and kills G1+G2 and G1+G2b, which remove
+both (one run per test). Task 2.4 also runs
 `node scripts/circuits/mutate.mjs` in CI and regenerates
 `scripts/circuits/mutation-report.md`.
 
