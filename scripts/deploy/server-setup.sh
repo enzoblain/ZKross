@@ -11,6 +11,12 @@
 #   at boot. Logs: journalctl -u zkross-bridge -f
 # - The refund attester also runs (zkross-refund-attester) when the .env
 #   holds its keys (ZKROSS_ATTESTER_KEY, ZKROSS_GVK_PRIV).
+# - The indexer (zkross-indexer) runs too when ZKROSS_SETUP_INDEXER=1 is set:
+#   it holds no key, listens on 127.0.0.1:8790 and is served by the same Caddy
+#   under https://<relayer host>/indexer, the value of the site's
+#   VITE_INDEXER_URL. Off by default: the indexer runs on the operator's
+#   machine for now (scripts/indexer/launchd.sh). SEPOLIA_RPC_URL and
+#   ZKROSS_STELLAR_ARCHIVE_URL set in the shell are passed to it.
 # The VM's firewall must allow ports 80 and 443 (Oracle: VCN security list;
 # AWS: security group; this script opens the VM's own iptables/ufw).
 set -euo pipefail
@@ -90,6 +96,7 @@ if [ -z "$HOST" ]; then
 fi
 
 step "systemd services"
+# unit <name> <description> <npm script> [workspace folder, default services/bridge] [extra [Service] lines]
 unit() {
   sudo tee "/etc/systemd/system/$1.service" >/dev/null <<EOF
 [Unit]
@@ -99,9 +106,10 @@ Wants=network-online.target
 
 [Service]
 User=$USER
-WorkingDirectory=$REPO/services/bridge
+WorkingDirectory=$REPO/${4:-services/bridge}
 Environment=ZKROSS_REPO=$REPO
 Environment=PATH=/usr/local/bin:/usr/bin:/bin
+${5:-}
 ExecStart=/usr/bin/npm run --silent $3
 Restart=always
 RestartSec=10
@@ -120,13 +128,42 @@ if has ZKROSS_ATTESTER_KEY && has ZKROSS_GVK_PRIV && has STELLAR_ATTESTER_SECRET
 else
   echo "! Refund attester not started: its keys are not in .env."
 fi
+INDEXER_PORT=8790
+if [ "${ZKROSS_SETUP_INDEXER:-}" = 1 ]; then
+  extra="Environment=ZKROSS_INDEXER_HOST=127.0.0.1
+Environment=ZKROSS_INDEXER_PORT=$INDEXER_PORT
+Environment=ZKROSS_INDEXER_ORIGINS=$SITE_ORIGIN
+Environment=ZKROSS_INDEXER_TRUST_PROXY=1"
+  for k in SEPOLIA_RPC_URL ZKROSS_STELLAR_ARCHIVE_URL; do
+    if [ -n "${!k:-}" ]; then
+      extra="$extra
+Environment=$k=${!k}"
+    fi
+  done
+  unit zkross-indexer "event indexer" indexer services/indexer "$extra"
+  sudo systemctl daemon-reload
+  sudo systemctl enable --now zkross-indexer >/dev/null
+fi
 
 step "HTTPS for the relayer ($HOST)"
-sudo tee /etc/caddy/Caddyfile >/dev/null <<EOF
+if [ "${ZKROSS_SETUP_INDEXER:-}" = 1 ]; then
+  sudo tee /etc/caddy/Caddyfile >/dev/null <<EOF
+$HOST {
+	handle_path /indexer/* {
+		reverse_proxy 127.0.0.1:$INDEXER_PORT
+	}
+	handle {
+		reverse_proxy 127.0.0.1:${ZKROSS_RELAYER_PORT:-8788}
+	}
+}
+EOF
+else
+  sudo tee /etc/caddy/Caddyfile >/dev/null <<EOF
 $HOST {
 	reverse_proxy 127.0.0.1:${ZKROSS_RELAYER_PORT:-8788}
 }
 EOF
+fi
 sudo systemctl reload caddy || sudo systemctl restart caddy
 
 # The VM's own firewall (Oracle's Ubuntu images reject everything but SSH).
@@ -151,4 +188,8 @@ echo "✓ The bridge service is running."
 echo "  Relayer URL:  https://$HOST   (check: curl https://$HOST/health)"
 echo "  Logs:         journalctl -u zkross-bridge -f"
 echo "  Build the site with VITE_RELAYER_URL=https://$HOST (scripts/deploy/site.sh)."
+if [ "${ZKROSS_SETUP_INDEXER:-}" = 1 ]; then
+  echo "  Indexer URL:  https://$HOST/indexer   (VITE_INDEXER_URL; check: curl https://$HOST/indexer/v1/status)"
+  echo "  It backfills both chains from their deploy points first: minutes to hours."
+fi
 echo "  If https://$HOST does not answer, open ports 80 and 443 in the cloud firewall."
