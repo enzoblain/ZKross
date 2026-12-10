@@ -9,7 +9,7 @@ import type { PublishedBridgeOut, PublishedNote } from './pools'
 import type { Hex } from './zk/types'
 
 const TO = { ledger: 1000, time: 1 }
-const status = (over: object = {}) => ({ indexedTo: TO, head: 1005, lag: 5, verified: true, stalled: false, lastError: null, ...over })
+const status = (over: object = {}) => ({ indexedTo: TO, head: 1005, lag: 5, verified: true, stalled: false, notes: 3, bridgeOuts: 2, lastError: null, ...over })
 const note = (index: number) => ({ seq: index + 1, index, commitment: `0x0${index}`, encryptedOutput: `0xe${index}` })
 const out = (outboxIndex: number) => ({
   seq: 100 + outboxIndex,
@@ -89,6 +89,52 @@ describe('the indexer client', () => {
     await expect(indexerStatus('stellar')).rejects.toBeInstanceOf(IndexerUnavailable)
   })
 
+  it('refuses a list shorter than the status counts: a truncated list is not the history', async () => {
+    serve({
+      '/v1/status': () => ({ ethereum: status() }),
+      '/v1/ethereum/notes': paged([note(0), note(1)]),
+      '/v1/ethereum/bridge-outs': paged([out(0), out(2)]),
+    })
+    await expect(indexedHistory('ethereum')).rejects.toThrow(/notes list has 2 items/)
+    serve({
+      '/v1/status': () => ({ ethereum: status() }),
+      '/v1/ethereum/notes': paged([note(0), note(1), note(2)]),
+      '/v1/ethereum/bridge-outs': paged([out(0)]),
+    })
+    await expect(indexedHistory('ethereum')).rejects.toThrow(/bridge outs list has 1 items/)
+  })
+
+  it('accepts lists that grew while they were read, within the counts before and after', async () => {
+    let calls = 0
+    serve({
+      '/v1/status': () => (++calls === 1 ? { ethereum: status() } : { ethereum: status({ indexedTo: { ledger: 1001, time: 2 }, notes: 4 }) }),
+      '/v1/ethereum/notes': paged([note(0), note(1), note(2), note(3)]),
+      '/v1/ethereum/bridge-outs': paged([out(0), out(2)]),
+    })
+    const h = await indexedHistory('ethereum')
+    expect(h.notes).toHaveLength(4)
+    expect(h.to).toBe(1000)
+  })
+
+  it('reads only the notes when that is all that is wanted', async () => {
+    const fetchMock = serve({
+      '/v1/status': () => ({ ethereum: status() }),
+      '/v1/ethereum/notes': paged([note(0), note(1), note(2)]),
+    })
+    const h = await indexedHistory('ethereum', 'notes')
+    expect(h.bridgeOuts).toEqual([])
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('bridge-outs'))).toBe(false)
+  })
+
+  it('gives up on a list whose next page does not move forward', async () => {
+    serve({
+      '/v1/status': () => ({ ethereum: status() }),
+      '/v1/ethereum/notes': () => ({ items: [note(0)], next: 0, indexedTo: TO }),
+      '/v1/ethereum/bridge-outs': paged([]),
+    })
+    await expect(indexedHistory('ethereum')).rejects.toThrow(/without moving forward/)
+  })
+
   it('refuses a list with a hole in it', async () => {
     serve({
       '/v1/status': () => ({ ethereum: status() }),
@@ -114,6 +160,17 @@ describe('indexer first, RPC after', () => {
     expect(h.notes.map((n) => n.index)).toEqual([0, 1, 2])
     expect(h.bridgeOuts.map((b) => b.message)).toEqual(['0xb0', '0xb2'])
     expect(h.limited).toBe(false)
+  })
+
+  it('reads everything from RPC when the tail start is older than RPC keeps', async () => {
+    const rpc = vi.fn(async (from?: number) => ({ notes: [published(0), published(1), published(2)], bridgeOuts: [], limited: from !== undefined }))
+
+    const h = await readHistory(async () => indexed, rpc)
+
+    expect(rpc.mock.calls).toEqual([[1001], []])
+    expect(h.source).toBe('rpc')
+    expect(h.indexerError).toMatch(/too far behind/)
+    expect(h.notes).toHaveLength(3)
   })
 
   it('falls back to RPC alone, from the deploy, when the indexer is unavailable, and says why', async () => {

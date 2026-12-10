@@ -29,6 +29,8 @@ export type Recovered = {
   sources: Partial<Record<NetworkId, 'indexer' | 'rpc'>>
   /** Chains read from RPC alone whose history is cut to RPC's window (about 7 days). */
   limited: NetworkId[]
+  /** Why the indexer was not used, per chain read from RPC alone. */
+  indexerErrors: Partial<Record<NetworkId, string>>
 }
 
 const NETWORKS: NetworkId[] = ['ethereum', 'stellar']
@@ -54,7 +56,7 @@ export async function findPublishedNote(network: NetworkId, key: NoteKey, amount
 
 export async function recoverFromChain(identity: IdentityWallet, update: (message: string) => void = () => {}): Promise<Recovered> {
   const key = await noteKey(identity.network, identity.address)
-  const found: Recovered = { notes: 0, balance: { ethereum: 0n, stellar: 0n }, transfers: 0, sources: {}, limited: [] }
+  const found: Recovered = { notes: 0, balance: { ethereum: 0n, stellar: 0n }, transfers: 0, sources: {}, limited: [], indexerErrors: {} }
 
   for (const network of NETWORKS) {
     if (!isDeployed(network)) continue
@@ -63,6 +65,7 @@ export async function recoverFromChain(identity: IdentityWallet, update: (messag
     const history = await pool.publishedHistory()
     found.sources[network] = history.source
     if (history.limited) found.limited.push(network)
+    if (history.indexerError) found.indexerErrors[network] = history.indexerError
     update(`Looking for your notes on ${networkMeta[network].shortName}…`)
     for (const p of history.notes) {
       const note = readNote(await prover.decryptFrom(key.encSk, p.data))

@@ -34,6 +34,9 @@ export type ChainStatus = {
   lag: number | null
   verified: boolean | null
   stalled: boolean
+  /** Counts of notes and bridge outs indexed so far. */
+  notes: number
+  bridgeOuts: number
   lastError: string | null
 }
 
@@ -76,6 +79,7 @@ async function list<T>(path: string): Promise<{ items: (T & { seq: number })[]; 
     indexedTo ??= page.indexedTo
     items.push(...page.items)
     if (page.next === null || page.items.length === 0) return { items, indexedTo }
+    if (page.next <= after) throw new IndexerUnavailable('the indexer paged without moving forward')
     after = page.next
   }
 }
@@ -94,16 +98,28 @@ export type IndexedHistory = {
   to: number
 }
 
-/** A pool's notes and bridge outs as the indexer stores them, in the app's shapes. */
-export async function indexedHistory(network: NetworkId): Promise<IndexedHistory> {
-  await indexerStatus(network)
+/**
+ * A pool's notes and bridge outs as the indexer stores them, in the app's
+ * shapes. The lists must be as long as the counts `/v1/status` reports (read
+ * before and after them), so a truncated list is never taken for the whole
+ * history; `wanted` skips the bridge outs when only notes are needed.
+ */
+export async function indexedHistory(network: NetworkId, wanted: 'notes' | 'all' = 'all'): Promise<IndexedHistory> {
+  const before = await indexerStatus(network)
   const notes = await list<IndexedNote>(`/v1/${network}/notes`)
-  const outs = await list<IndexedBridgeOut>(`/v1/${network}/bridge-outs`)
-  const byIndex = <T extends { index: number }>(items: T[]) => [...items].sort((a, b) => a.index - b.index)
-  const sortedNotes = byIndex(notes.items)
+  const outs = wanted === 'all' ? await list<IndexedBridgeOut>(`/v1/${network}/bridge-outs`) : { items: [] as (IndexedBridgeOut & { seq: number })[], indexedTo: notes.indexedTo }
+  const after = await indexerStatus(network)
+  const sortedNotes = [...notes.items].sort((a, b) => a.index - b.index)
   contiguous(sortedNotes.map((n) => n.index), 1, 'notes')
   const sortedOuts = [...outs.items].sort((a, b) => a.outboxIndex - b.outboxIndex)
   contiguous(sortedOuts.map((b) => b.outboxIndex), 2, 'bridge outs')
+  // Nothing ingested meanwhile: the counts are exact. Otherwise they bound the lists.
+  const settled = before.indexedTo.ledger === after.indexedTo.ledger
+  const fits = (length: number, low: number, high: number) => length >= low && length <= (settled ? low : high)
+  if (!fits(sortedNotes.length, before.notes, after.notes)) throw new IndexerUnavailable(`the indexer's notes list has ${sortedNotes.length} items, its status ${before.notes}`)
+  if (wanted === 'all' && !fits(sortedOuts.length, before.bridgeOuts, after.bridgeOuts)) {
+    throw new IndexerUnavailable(`the indexer's bridge outs list has ${sortedOuts.length} items, its status ${before.bridgeOuts}`)
+  }
   return {
     notes: sortedNotes.map((n) => ({ index: n.index, commitment: n.commitment, data: n.encryptedOutput })),
     bridgeOuts: sortedOuts.map((b) => ({
@@ -113,8 +129,8 @@ export async function indexedHistory(network: NetworkId): Promise<IndexedHistory
       refund: b.encryptedRefund,
       data: b.encryptedBridgeMessage,
     })),
-    // The two lists are read one after the other: the older bound is safe, the
+    // The lists are read one after the other: the older bound is safe, the
     // tail read from RPC then covers whatever landed in between.
-    to: Math.min(notes.indexedTo.ledger, outs.indexedTo.ledger),
+    to: Math.min(before.indexedTo.ledger, notes.indexedTo.ledger, outs.indexedTo.ledger),
   }
 }

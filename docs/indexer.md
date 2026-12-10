@@ -547,9 +547,10 @@ yet.
 ## How the app uses it, and falls back to RPC (tasks 1.5, 1.6)
 
 - **Setting.** `VITE_INDEXER_URL`, the indexer's base URL, read in
-  `apps/frontend/src/lib/config.ts` (`indexerUrl`). It defaults to
-  `http://127.0.0.1:8790`, where the indexer runs on the user's machine; `off`
-  means today's behaviour: RPC only.
+  `apps/frontend/src/lib/config.ts` (`indexerUrl`). Unset, it is
+  `http://127.0.0.1:8790` (where the indexer runs on the user's machine) in
+  development and `off` in a production build, so a hosted site never probes
+  the visitor's loopback address; `off` means today's behaviour: RPC only.
 - **Done in task 1.5.** The client is `lib/indexer.ts` (`indexerStatus`,
   `indexedHistory`, `IndexerUnavailable`), shared with task 1.6. The `Pool`
   interface gained `publishedHistory()` (notes and bridge outs, `source`,
@@ -589,9 +590,9 @@ yet.
   known root) and on the `bridge-outs` list (rebuilt outbox root checked like
   claims), and warn when it fails. *Recovery today* does not rebuild roots
   (the browser prover has no tree function); it relies on the chain being
-  `verified` by the indexer's own root check, refuses a `notes` list whose
+  `verified` by the indexer's own root check, refuses lists shorter than the counts `/v1/status` reports (read before and after them), a `notes` list whose
   `index` values have a gap or a `bridge-outs` list whose `outboxIndex`
-  values are not 0, 2, 4…, and keeps its trial decryption. Recovery already trusts a note only if it
+  values are not 0, 2, 4…, and keeps its trial decryption. A tail read from RPC that has to start before RPC's oldest ledger sends the whole read to RPC instead. Recovery already trusts a note only if it
   opens its commitment under the user's key; claims already check outbox
   roots with `isKnownRemoteRoot`.
 - **Admin view.** It shows where its data came from ("indexer, up to ledger

@@ -78,7 +78,7 @@ vi.mock('./pools', async () => {
     },
     publishedNotes: async () => h.published[network],
     publishedBridgeOuts: async () => h.bridgeOuts[network],
-    publishedHistory: async () => ({ notes: h.published[network], bridgeOuts: h.bridgeOuts[network], source: h.source[network], limited: h.limited.includes(network) }),
+    publishedHistory: async () => ({ notes: h.published[network], bridgeOuts: h.bridgeOuts[network], source: h.source[network], limited: h.limited.includes(network), indexerError: h.source[network] === 'rpc' ? 'the indexer did not answer' : undefined }),
     isSpent: async (n) => h.spent.has(n),
     isClaimed: async (n) => h.claimed.has(n),
     bridgeStatus: async (c) => (h.status.get(c) ?? 'pending') as never,
@@ -138,6 +138,7 @@ describe('recovering from the chain', () => {
 
     expect(r.sources).toEqual({ ethereum: 'indexer', stellar: 'rpc' })
     expect(r.limited).toEqual(['stellar'])
+    expect(r.indexerErrors).toEqual({ stellar: 'the indexer did not answer' })
     expect(r.balance.ethereum).toBe(3_000_000n)
   })
 

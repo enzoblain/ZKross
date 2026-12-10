@@ -51,10 +51,14 @@ export const sepoliaConfig = {
 }
 
 /**
- * The indexer's base URL (services/indexer, docs/indexer.md); the default is
- * where it runs on the user's machine. `off` keeps public RPC only.
+ * The indexer's base URL (services/indexer, docs/indexer.md). Unset: where it
+ * runs on the user's machine in development (`npm start`), and `off` (public
+ * RPC only) in a production build, so a hosted site never probes the
+ * visitor's loopback address. `off` is also accepted explicitly.
  */
-export const indexerUrl = ((import.meta.env.VITE_INDEXER_URL as string | undefined)?.trim() || 'http://127.0.0.1:8790').replace(/\/$/, '')
+export const indexerUrl = (
+  (import.meta.env.VITE_INDEXER_URL as string | undefined)?.trim() || (import.meta.env.DEV ? 'http://127.0.0.1:8790' : 'off')
+).replace(/\/$/, '')
 
 /** SPEC.md B1, B2, B5, B6. */
 export const protocol = {

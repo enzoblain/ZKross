@@ -32,3 +32,14 @@ it('does not report a limit when the start is in range, and rethrows other error
   vi.spyOn(rpc.Server.prototype, 'getEvents').mockReset().mockRejectedValue(new Error('rpc down'))
   await expect(poolEvents(6100000)).rejects.toThrow('rpc down')
 })
+
+it('returns nothing, without retrying, for a start after the latest ledger', async () => {
+  const getEvents = vi.spyOn(rpc.Server.prototype, 'getEvents').mockRejectedValue({ code: -32602, message: 'startLedger must be within the ledger range: 6054703 - 6175662' })
+  vi.spyOn(rpc.Server.prototype, 'getHealth').mockResolvedValue({ oldestLedger: 6054703 } as never)
+  const limited = vi.fn()
+
+  expect(await poolEvents(6175700, limited)).toEqual([])
+
+  expect(getEvents).toHaveBeenCalledOnce()
+  expect(limited).not.toHaveBeenCalled()
+})

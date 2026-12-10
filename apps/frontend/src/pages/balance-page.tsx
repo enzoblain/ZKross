@@ -239,7 +239,7 @@ function BalancePage() {
       setRecovered(
         `Found ${r.notes} unspent note${r.notes === 1 ? '' : 's'}${amounts.length ? ` (${amounts.join(', ')})` : ''}` +
           (r.transfers ? ` and ${r.transfers} bridge transfer${r.transfers === 1 ? '' : 's'} waiting for their claim: resume ${r.transfers === 1 ? 'it' : 'them'} from Activity.` : '.') +
-          (r.limited.length ? ` Only the last 7 days of ${r.limited.map((n) => networkMeta[n].shortName).join(' and ')} history could be read (the indexer is not reachable), so older notes may be missing.` : ''),
+          (r.limited.length ? ` Only the last 7 days of ${r.limited.map((n) => networkMeta[n].shortName).join(' and ')} history could be read (${r.indexerErrors[r.limited[0]] ?? 'the indexer could not be used'}), so older notes may be missing.` : ''),
       )
     } catch (error) {
       setIdentityError(error instanceof Error ? error.message : String(error))
