@@ -51,6 +51,7 @@ circuit/multiplier.circom   The circuit
 scripts/setup.sh            Compiles the circuit and runs the setup into build/ (not committed)
 scripts/encode-vk.mjs       Encodes build/verification_key.json into build/vk.json, the deploy argument
 scripts/prove.mjs           Proves in Node and prints the Stellar CLI arguments
+scripts/cost.mjs            Simulates verify on testnet and prints the metered resources
 scripts/fixtures.mjs        Copies a key and proof from build/ into contract/fixtures/, as test vectors
 src/encode.mjs              snarkjs JSON -> Soroban bytes (shared by Node, tests and the page)
 src/scval.mjs               Encoded values -> Soroban contract arguments for stellar-sdk
@@ -91,7 +92,12 @@ cd contract && stellar contract build && cd ..
 `stellar contract build` writes
 `contract/target/wasm32v1-none/release/groth16_verifier_example.wasm` (about 8 KB).
 `cargo test -- --nocapture verification_fits_the_budget` prints the cost of one
-verification: about 26M CPU instructions out of Soroban's 100M per transaction.
+verification: about 26M CPU instructions (see [Resource costs](#resource-costs)).
+
+`npm install` may print a warning about skipped install scripts (`fsevents`): ignore it.
+Everything on this page was run from a fresh clone of the branch on a machine with no
+build output: `npm install`, `npm run setup`, `npm test`, `cargo test`,
+`stellar contract build`, `npm run prove` and `npm run build` all succeed as written.
 
 ## 2. Deploy on testnet
 
@@ -146,6 +152,36 @@ npm run dev                                # http://localhost:5173
    first. Recording the same `[c, tag]` twice fails with `Error(Contract, #4)`.
 
 `npm run build` writes a static site to `dist/`.
+
+## Resource costs
+
+Soroban meters every transaction against per-network limits. On testnet today
+(`stellar network settings --network testnet`): 400M CPU instructions, 40 MiB of memory,
+200 ledger entries read, 132 KB of transaction size. Older documentation quotes 100M
+instructions; check the live values before you rely on a margin.
+
+Measured for one `verify` of the fixture proof (2 public inputs):
+
+| Measure | CPU instructions | Memory | Ledger bytes read / written | Minimum resource fee |
+|---|---:|---:|---:|---:|
+| Test host (`cargo test -- --nocapture verification_fits_the_budget`) | 26,307,773 (6.6% of 400M) | 302,321 bytes | n/a | n/a |
+| Testnet simulation (`node scripts/cost.mjs $CONTRACT`) | 28,008,478 (7.0% of 400M) | not reported | 0 / 0 | 15,473 stroops (about 0.0015 XLM) |
+
+- The test host runs the contract natively, so it leaves out WASM instantiation and
+  execution overhead. The simulation is the figure to budget with; the host figure is a
+  lower bound about 6% under it.
+- The work is one `g1_msm` (for `vk_x`) and one 4-pair `pairing_check`. Only the first
+  grows with the number of public inputs; the pairing does not.
+- A read-only `verify` reads no ledger entry bytes that the simulation bills (the key is
+  in the instance, which is in memory). `record` also writes one entry (the statement)
+  and extends TTLs, so its fee is higher (not measured here).
+- The contract is about 8 KB of WASM, far below the 131,072-byte limit.
+- ZKross measures its own entrypoints the same way, in
+  [`docs/security/resource-costs.md`](../../docs/security/resource-costs.md): a real
+  Groth16 check there costs 42M to 66M instructions with its larger circuits.
+
+Re-measure after any circuit or contract change; figures from a different circuit do not
+carry over.
 
 ## A deployed instance
 
@@ -205,6 +241,11 @@ Three checks matter in the contract:
 
 ## Limits of this example
 
+- **Freighter signing was not exercised with the real extension.** The page's `record`
+  flow is covered by the encoder and contract tests and by a `record` transaction
+  built with the same `src/scval.mjs` and stellar-sdk code and signed with a keypair
+  (see the table above), but no agent tested it against the Freighter browser extension
+  itself. Try it on testnet and report what breaks.
 - `record` does not bind the proof to `sender`: someone who sees a pending transaction can
   submit the same proof first. A real application puts the caller (or a hash of it) in a
   public input that the circuit constrains.

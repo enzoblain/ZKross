@@ -66,7 +66,7 @@ Feature branch: `feature/groth16-reference`
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
 | 4.1 | Minimal example: Circom circuit → browser Groth16 proof → Soroban verifier (`g1_msm`) → Freighter signing → Stellar CLI deploy (hard) | examples | 2.5 | `feat/groth16-reference-example` | `examples/groth16-soroban/` | `examples/groth16-soroban` builds, proves and verifies on testnet from its README | ✅ |
-| 4.2 | Tutorial: byte orders, public-input encoding, resource costs | examples | 4.1 | `docs/groth16-reference-tutorial` | `examples/groth16-soroban/README.md` | A reader can follow it from a clean machine | ⬜ |
+| 4.2 | Tutorial: byte orders, public-input encoding, resource costs | examples | 4.1 | `docs/groth16-reference-tutorial` | `examples/groth16-soroban/README.md` | A reader can follow it from a clean machine | ✅ |
 | 4.3 | Publish as its own repository (with the user's go-ahead) | examples | 4.2 | — | — | Public repository linked from the README | ⬜ |
 
 ## M5 — Completion report (`feature/sprint-report`)
