@@ -13,7 +13,7 @@ States: ⬜ to do, 🔄 in progress, ✅ done, ✂️ cut.
 |---|-----------|----------------|-----------|--------|
 | M0 | Repository set up for agents | — | `chore/repo-setup` merged, `ci` required on `main` | ✅ |
 | M1 | Persistent indexer and full-history recovery (Deliverable 1) | `feature/indexer` | The app recovers a private balance and the Admin view shows transfers older than 7 days, from the indexer, which runs on the user's machine for now; the public API URL required by the statement of work moves to M3 | ✅ |
-| M2 | Security hardening (Deliverable 2) | `feature/hardening` | Threat model, adversarial and mutation tests in CI, resource-cost table and fixes merged; hardening report in `docs/security/` | ⬜ |
+| M2 | Security hardening (Deliverable 2) | `feature/hardening` | Threat model, adversarial and mutation tests in CI, resource-cost table and fixes merged; hardening report in `docs/security/` | 🔄 |
 | M3 | Public testnet beta (Deliverable 3a) | `feature/public-beta` | Public beta URL live with monitoring; two-way transfers made on it, hashes recorded | ⬜ |
 | M4 | "Groth16 on Soroban" reference (Deliverable 3b) | `feature/groth16-reference` | Standalone example and tutorial pass their own CI and are published | ⬜ |
 | M5 | Completion report | `feature/sprint-report` | `docs/reports/instawards-2026-12.md` links every piece of evidence of the statement of work | ⬜ |
@@ -41,7 +41,7 @@ Feature branch: `feature/indexer`
 Feature branch: `feature/hardening`
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
-| 2.1 | Threat model: relayer, root poster, refund attester, auditor key, user flows (hard) | docs | 0.1 | `docs/hardening-threat-model` | `docs/security/threat-model.md` | Every actor, asset and trust assumption listed, each threat mapped to a test or an accepted risk | ⬜ |
+| 2.1 | Threat model: relayer, root poster, refund attester, auditor key, user flows (hard) | docs | 0.1 | `docs/hardening-threat-model` | `docs/security/threat-model.md` | Every actor, asset and trust assumption listed, each threat mapped to a test or an accepted risk; section 8 names the tests of 2.2 to 2.4 and section 7 the findings for 2.6 | ✅ |
 | 2.2 | Adversarial Soroban tests: double claim, replayed nullifier, wrong root, early and expired refund, liquidity exhaustion, malformed proofs, auth, field-size inputs, GVK mismatch (hard) | spp | 2.1 | `test/hardening-soroban` | `spp/contracts/pool-gvk/src/` | `npm run test:stellar` runs the new cases in CI | ⬜ |
 | 2.3 | Same adversarial cases on `ShieldedPool.sol` (hard) | contracts | 2.1 | `test/hardening-ethereum` | `contracts/ethereum/test/` | `npm run test:ethereum` runs the new cases in CI | ⬜ |
 | 2.4 | Extended mutation tests for `bridge_out` and `bridge_in` (hard) | scripts | 2.1 | `test/hardening-circuits` | `scripts/circuits/`, `spp/circuits/` | `mutate.mjs` kills every listed mutation; report updated; runs in CI | ⬜ |
