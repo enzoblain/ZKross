@@ -71,6 +71,9 @@ test("/health turns 503 when a root poster in the same process stops finishing r
   const stale = health();
   assert.equal(stale.status, 503);
   assert.equal((stale.body.loops as any)["root-poster-test"].ok, false);
+  hb.beat(new Error("round failed"));
+  now += 10_000;
+  assert.equal(health().status, 503, "rounds that only fail do not count");
   hb.beat();
   assert.equal(health().status, 200);
 });

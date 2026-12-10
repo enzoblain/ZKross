@@ -11,12 +11,12 @@ could quote an RPC URL.
 
 | Service | Route | Healthy when | Reachable from outside |
 | --- | --- | --- | --- |
-| Relayer | `https://<VM host>/health` | It answers, and the root poster in the same process (the default `npm run service`) finished a round within three intervals | Yes, through Caddy |
-| Root poster | the relayer's `/health` (`loops.root-poster`); standalone: `ZKROSS_POSTER_HEALTH_PORT` | A round finished within three `ZKROSS_POST_INTERVAL`s (default 60 s). A round where one direction failed still counts as alive; `lastRoundFailed` and `lastSuccessAgoSeconds` show it | Through the relayer |
-| Refund attester | `http://127.0.0.1:8791/health` on the VM (`ZKROSS_ATTESTER_HEALTH_PORT`, set by `server-setup.sh`) | A round finished within three `ZKROSS_ATTEST_INTERVAL`s (default 300 s) | No: loopback only, it holds a signing key |
+| Relayer | `https://<VM host>/health` | It answers. Always 200 while it runs, because the site reads its accounts there; the loops' state is in the body | Yes, through Caddy |
+| Root poster | `https://<VM host>/health/loops` (`loops.root-poster`); standalone: `ZKROSS_POSTER_HEALTH_PORT` | A round **succeeded** within three `ZKROSS_POST_INTERVAL`s (default 60 s), so a loop whose every round fails (RPC down, account out of funds) turns 503. A round with one failed direction counts as failed; `lastRoundFailed` and `lastSuccessAgoSeconds` show it | Through the relayer |
+| Refund attester | `http://127.0.0.1:8791/health` on the VM (`ZKROSS_ATTESTER_HEALTH_PORT`, set by `server-setup.sh`) | A round succeeded within three `ZKROSS_ATTEST_INTERVAL`s (default 300 s) | No: loopback only, it holds a signing key |
 | Indexer | `https://<VM host>/indexer/health` (on the Mac: `http://127.0.0.1:8790/health`) | Both ingesters finished a step in the last 2 minutes (see `indexer.md`) | Only once it has a public URL |
 
-"Alive" means the loop is finishing rounds, so a hung RPC call or a dead loop
+"Alive" means the loop keeps succeeding, so a hung RPC call, failing rounds or a dead loop
 turns the route to 503 even though the process is up. Details of why a round
 fails are in the logs (`journalctl -u zkross-bridge`, `-u zkross-refund-attester`,
 `-u zkross-indexer`; on the Mac, `bash scripts/indexer/launchd.sh status`).
@@ -36,11 +36,11 @@ with `"ok": true`.
 - **With no URL configured** it ends green with a notice.
 
 Repository variables (Settings → Secrets and variables → Actions → Variables),
-all optional, all full `https://` URLs:
+all optional, all full `https://` URLs. Run logs and the issue are public: the check prints names, not URLs, but keep tokens out of `UPTIME_EXTRA_URLS` anyway:
 
 | Variable | Default | Probes |
 | --- | --- | --- |
-| `UPTIME_RELAYER_URL` | `VITE_RELAYER_URL` + `/health` | The relayer and the root poster |
+| `UPTIME_RELAYER_URL` | `VITE_RELAYER_URL` + `/health` | The relayer, and the root poster at `<URL>/loops` |
 | `UPTIME_INDEXER_URL` | `VITE_INDEXER_URL` + `/health` (unset or `off`: skipped) | The indexer |
 | `UPTIME_EXTRA_URLS` | none | One `name=https://url` per line, for anything else |
 

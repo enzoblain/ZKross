@@ -2,6 +2,7 @@
 # Probes the health URLs given as "name=url" arguments and writes the failures
 # to $UPTIME_REPORT (one line each). Exits 1 when one failed, 0 when all
 # answered 200 with "ok": true (or when there was nothing to probe).
+# Prints names only: run logs and the issue are public, a URL may hold a token.
 # Used by .github/workflows/uptime.yml; runnable by hand:
 #   bash scripts/ops/uptime-check.sh relayer=https://host/health indexer=https://host/indexer/health
 set -uo pipefail
@@ -24,11 +25,11 @@ for target in "$@"; do
     [ "$attempt" = 1 ] && sleep 10
   done
   if [ -n "$why" ]; then
-    echo "DOWN  $name  $url  $why"
-    echo "- **$name** (\`$url\`): $why" >> "$report"
+    echo "DOWN  $name  $why"
+    echo "- **$name**: $why" >> "$report"
     failed=1
   else
-    echo "UP    $name  $url"
+    echo "UP    $name"
   fi
 done
 exit "$failed"

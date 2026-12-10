@@ -5,10 +5,11 @@
 # No account or secret: only repository variables (Settings → Secrets and
 # variables → Actions → Variables), all optional:
 #   UPTIME_RELAYER_URL    full health URL; default VITE_RELAYER_URL + /health.
-#                         The relayer's health also covers the root poster.
+#                         Also probes <that URL>/loops, the root poster's liveness.
 #   UPTIME_INDEXER_URL    full health URL; default VITE_INDEXER_URL + /health
 #   UPTIME_EXTRA_URLS     more probes, one "name=https://url" per line (e.g. the
-#                         refund attester, if it is exposed)
+#                         refund attester, if it is exposed). Run logs and the
+#                         issue are public: no token or secret in these URLs.
 # With none of them set the run is skipped with a notice, not failed.
 name: Uptime
 
@@ -52,7 +53,11 @@ jobs:
           [ -n "$relayer" ] || { [ -z "${SITE_RELAYER:-}" ] || relayer="${SITE_RELAYER%/}/health"; }
           indexer="${INDEXER:-}"
           if [ -z "$indexer" ] && [ -n "${SITE_INDEXER:-}" ] && [ "${SITE_INDEXER}" != off ]; then indexer="${SITE_INDEXER%/}/health"; fi
-          [ -z "$relayer" ] || add relayer "$relayer"
+          if [ -n "$relayer" ]; then
+            add relayer "$relayer"
+            # /health/loops is 503 when the root poster stops succeeding.
+            case "$relayer" in */health) add root-poster "$relayer/loops" ;; esac
+          fi
           [ -z "$indexer" ] || add indexer "$indexer"
           while IFS= read -r line; do
             line="${line%$'\r'}"
@@ -68,7 +73,8 @@ jobs:
           bash scripts/ops/uptime-check.sh "${targets[@]}" || status=$?
 
           title="Uptime check failing"
-          open="$(gh issue list --state open --label uptime --json number --jq '.[0].number // empty')"
+          # Stop on a failed lookup: an empty answer would open a duplicate issue.
+          open="$(gh issue list --state open --label uptime --json number --jq '.[0].number // empty')" || { echo "::error::Could not list issues"; exit 1; }
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           if [ "$status" -ne 0 ]; then
             { cat "$UPTIME_REPORT"; echo; echo "Checked $(date -u +%FT%TZ) by [this run]($run_url)."; } > "$RUNNER_TEMP/body.md"

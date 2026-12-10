@@ -166,8 +166,9 @@ function accounts() {
 }
 
 /**
- * The relayer's /health. A root poster in this process makes it cover that
- * loop too: 503 when the loop has stopped finishing rounds.
+ * The relayer's health. A root poster in this process makes it cover that
+ * loop too: `status` is 503 when the loop has stopped succeeding
+ * (served by /health/loops; /health itself stays 200 for the site).
  */
 export function health(): { status: number; body: Record<string, unknown> } {
   const loops = registered().map((h) => h.report());
@@ -264,6 +265,12 @@ export function startRelayer(port = PORT) {
       const m = req.method === "GET" && req.url?.match(/^\/status\/([0-9a-fA-Fx]+)$/);
       if (m) return send(res, 200, await status(m[1]), origin);
       if (req.method === "GET" && req.url === "/health") {
+        // The site reads the relayer's accounts here, so it stays 200 while
+        // the relayer itself works; the loops' state is in the body.
+        return send(res, 200, health().body, origin);
+      }
+      // Strict variant for the uptime check: 503 when a loop has stopped succeeding.
+      if (req.method === "GET" && req.url === "/health/loops") {
         const h = health();
         return send(res, h.status, h.body, origin);
       }

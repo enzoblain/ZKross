@@ -45,3 +45,25 @@ test("serveHealth answers GET /health only", async () => {
   assert.equal((await fetch(`${base}/health`, { method: "POST" })).status, 404);
   server.close();
 });
+
+test("a loop whose every round fails turns unhealthy after three intervals", () => {
+  let now = 0;
+  const hb = heartbeat("t-allfail", 1_000, () => now);
+  for (let i = 0; i < 5; i++) {
+    now += 1_000;
+    hb.beat(new Error("rpc down"));
+  }
+  const r = hb.report();
+  assert.equal(r.status, 503);
+  assert.equal(r.body.lastRoundFailed, true);
+});
+
+test("serveHealth survives a taken port", async () => {
+  const first = serveHealth(heartbeat("t-port-a", 1_000), 0);
+  await new Promise((r) => first.once("listening", r));
+  const port = (first.address() as AddressInfo).port;
+  const second = serveHealth(heartbeat("t-port-b", 1_000), port);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(second.listening, false);
+  first.close();
+});

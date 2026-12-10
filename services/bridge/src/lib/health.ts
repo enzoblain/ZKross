@@ -1,6 +1,6 @@
 // Liveness of the looping services (root poster, refund attester). A loop
-// reports each round here; /health answers 503 once no round has finished for
-// three intervals, so a hung RPC call or a dead loop is noticed, not just a
+// reports each round here; /health answers 503 once no round has succeeded for
+// three intervals, so a hung RPC call, a loop whose rounds all fail or a dead loop is noticed, not just a
 // dead process. Error messages are not exposed: they may quote an RPC URL.
 import http from "node:http";
 
@@ -28,8 +28,10 @@ export function heartbeat(name: string, intervalMs: number, clock: () => number 
       if (!failing) lastOk = lastRound;
     },
     report(now = clock()) {
-      // Before the first round ends, allow three intervals from start-up.
-      const stale = now - (lastRound ?? startedAt) > 3 * intervalMs;
+      // Healthy means rounds keep *succeeding*: a loop whose every round
+      // fails (RPC down, account out of funds) must alert too. Before the
+      // first success, allow three intervals from start-up.
+      const stale = now - (lastOk ?? startedAt) > 3 * intervalMs;
       const body = {
         ok: !stale,
         service: name,
@@ -37,7 +39,7 @@ export function heartbeat(name: string, intervalMs: number, clock: () => number 
         lastRoundAgoSeconds: lastRound === null ? null : Math.round((now - lastRound) / 1000),
         lastSuccessAgoSeconds: lastOk === null ? null : Math.round((now - lastOk) / 1000),
         lastRoundFailed: failing,
-        ...(stale ? { error: `no round finished in the last ${Math.round((3 * intervalMs) / 1000)} seconds` } : {}),
+        ...(stale ? { error: `no round succeeded in the last ${Math.round((3 * intervalMs) / 1000)} seconds` } : {}),
       };
       return { status: stale ? 503 : 200, body };
     },
@@ -58,6 +60,8 @@ export function serveHealth(hb: Heartbeat, port: number, host = "127.0.0.1"): ht
     res.writeHead(status, { "content-type": "application/json" });
     res.end(JSON.stringify(body));
   });
+  // A taken port must not take the loop down with it: run without the route.
+  server.on("error", (e) => console.error(`[${hb.name}] health route disabled: ${(e as Error).message}`));
   server.listen(port, host, () => console.log(`[${hb.name}] health on http://${host}:${port}/health`));
   return server;
 }
