@@ -47,7 +47,7 @@ Feature branch: `feature/hardening`
 | 2.4 | Extended mutation tests for `bridge_out` and `bridge_in` (hard) | scripts | 2.1 | `test/hardening-circuits` | `scripts/circuits/`, `spp/circuits/` | `mutate.mjs` kills every listed mutation; report updated; runs in CI | ✅ |
 | 2.5 | Soroban resource-cost report per entrypoint | spp | 0.1 | `docs/hardening-resource-costs` | `scripts/`, `docs/security/resource-costs.md` | Table of CPU, memory and size per entrypoint from simulation, with the script that produced it | ✅ |
 | 2.6 | Fix every issue found by 2.2 to 2.5 (hard) | spp | 2.2, 2.3, 2.4, 2.5 | `fix/hardening-findings` | as found | Every finding fixed or accepted in the threat model; contracts redeployed if needed and `deployments.json` updated | ⬜ |
-| 2.7 | Hardening report | docs | 2.6 | `docs/hardening-report` | `docs/security/report.md` | Report links threat model, tests, CI run, cost table and fix commits | ⬜ |
+| 2.7 | Hardening report | docs | 2.6 | `docs/hardening-report` | `docs/security/report.md` | Report links threat model, tests, CI run, cost table and fix commits | ✅ |
 
 ## M3 — Public testnet beta (`feature/public-beta`)
 
