@@ -9,8 +9,8 @@ Stellar pool's events (data lake, then RPC) and the Sepolia pool's logs into
 SQLite, rebuilds both trees of each pool, checks them against the pools after
 each catch-up (Ingestion rule 5) and serves the read-only HTTP API below; run
 it with `npm run indexer`. "Recover from chain" reads it since task 1.5 (the
-Admin view does not yet, task 1.6), and the local run is documented by task
-1.7. Where the code differs from the
+Admin view does not yet, task 1.6), and task 1.7 documents the local run
+("Where it runs") and its background agent. Where the code differs from the
 design, the text now says so.
 
 ## Why
@@ -602,22 +602,54 @@ yet.
 
 **Now: on the user's machine**, as a long-running local process.
 
-- Start: `npm run indexer` at the repository root (a root script running
-  `services/indexer`, which joins the root npm workspaces so that `npm install`
-  installs it). Task 1.7 also starts it from `npm start` (`scripts/dev.sh`),
-  with its output prefixed `[indexer]`, and documents both in the README.
-- It listens on `127.0.0.1:8790` by default and keeps its database in
-  `services/indexer/data/indexer.sqlite` (git-ignored). It needs no `.env`
-  key.
-- Stopping it (Ctrl+C, closing the laptop, a reboot) is safe: on the next
-  start it resumes from its cursors. A machine off for more than 7 days only
-  means the Stellar catch-up reads the data lake instead of RPC.
-- To keep it running in the background, task 1.7 may add an optional
-  `launchd` agent (macOS) or `systemd --user` unit (Linux, WSL2) that runs the
-  same command. The plain command stays the documented way.
-- The locally run site (`http://127.0.0.1:5173`) is pointed at it with
-  `VITE_INDEXER_URL=http://127.0.0.1:8790`, which `scripts/dev.sh` sets when it
-  starts the indexer.
+- **Foreground:** `npm run indexer` at the repository root (a root script
+  running `services/indexer`, which joins the root npm workspaces so that
+  `npm install` installs it). `npm start` (`scripts/dev.sh`) also starts it,
+  output prefixed `[indexer]`, and starts the site with
+  `VITE_INDEXER_URL=http://127.0.0.1:8790`. If an indexer already answers on
+  its port (the background agent below), `npm start` reuses it instead of
+  starting a second one. Ctrl+C stops it.
+- **Background (macOS), one command:**
+
+  ```sh
+  bash scripts/indexer/launchd.sh install     # write the launchd agent and start it
+  bash scripts/indexer/launchd.sh status      # loaded? answering? where are the logs
+  bash scripts/indexer/launchd.sh uninstall   # stop it and remove the agent
+  ```
+
+  The agent (`com.zkross.indexer`, in `~/Library/LaunchAgents/`) runs
+  `node --import tsx src/main.ts` from this checkout: it starts at login,
+  restarts 15 s after a crash, and survives closing the terminal. The
+  database is kept by `uninstall`. `install` writes into the agent the
+  settings below that are set in the shell running it (for example
+  `SEPOLIA_RPC_URL=… bash scripts/indexer/launchd.sh install`); run it again to
+  change them. Add `--dry-run` to print what would be done without changing
+  anything. If the checkout moves, or Node is upgraded to another path, run
+  `install` again. On Linux or WSL2 use a `systemd --user` unit running the
+  same command.
+- It listens on `127.0.0.1:8790` by default. **Where things live:**
+  database `services/indexer/data/indexer.sqlite` (git-ignored; it holds the
+  cursors, so there is nothing else to save), logs
+  `~/Library/Logs/zkross-indexer/indexer.log` (the agent) or the terminal
+  (foreground). It needs no `.env` key. `tail -f` the log to follow catch-up.
+- **Restart and reboot are safe:** on the next start it resumes from its
+  cursors, with no re-ingestion. A machine off for more than 7 days only
+  means the Stellar catch-up reads the data lake instead of RPC. Do not run
+  the foreground and the agent on the same database; `install` refuses when
+  the port is already taken by another program.
+- **Pointing the app at it.** `npm start` already does. Running the site
+  another way, set `VITE_INDEXER_URL=http://127.0.0.1:8790` (the default when
+  unset). Check the indexer answers with `curl http://127.0.0.1:8790/v1/status`
+  (`verified: true` on both chains and `lag` near 0 when caught up); the
+  Admin view then shows "indexer, up to ledger n".
+- If it exits at start with "Could not locate the bindings file", npm blocked
+  the install script of `better-sqlite3`: run
+  `npm rebuild better-sqlite3` (approve the package with
+  `npm install-scripts approve better-sqlite3` if npm asks), then
+  `install` again.
+- A first start on an empty database backfills Stellar from the data lake and
+  Sepolia from its deploy block: minutes, not instant; the app falls back to
+  RPC meanwhile.
 
 Settings (environment variables; the indexer's are all read and listed in
 `.env.example`, `VITE_INDEXER_URL` comes with task 1.5):

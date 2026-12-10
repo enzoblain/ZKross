@@ -261,13 +261,17 @@ and live in the git-ignored `.env` at the repo root.
 
 ```sh
 npm install
-npm start                    # bridge service (relayer + root poster) and the site
+npm start                    # bridge service (relayer + root poster), indexer and the site
 npm start -- --site-only     # only the site
 npm start -- --service-only  # only the service
 ```
 
-The site opens on <http://127.0.0.1:5173> and the relayer listens on
-<http://127.0.0.1:8788>. `scripts/dev.sh` first checks what is missing
+The site opens on <http://127.0.0.1:5173>, the relayer listens on
+<http://127.0.0.1:8788> and the event indexer on <http://127.0.0.1:8790>.
+To keep the indexer running in the background on macOS (it then survives a
+closed terminal and a reboot, and `npm start` reuses it):
+`bash scripts/indexer/launchd.sh install` (details in
+[`docs/indexer.md`](docs/indexer.md)). `scripts/dev.sh` first checks what is missing
 (`.env`, the browser prover files, a busy port) and says
 how to fix it. Ctrl+C stops everything.
 
