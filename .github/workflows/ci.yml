@@ -80,6 +80,7 @@ jobs:
       indexer: ${{ steps.filter.outputs.indexer }}
       ethereum: ${{ steps.filter.outputs.ethereum }}
       stellar: ${{ steps.filter.outputs.stellar }}
+      circuits: ${{ steps.filter.outputs.circuits }}
     steps:
       - uses: actions/checkout@v4
       - uses: dorny/paths-filter@v3
@@ -110,10 +111,20 @@ jobs:
               - '.github/workflows/**'
             ethereum:
               - 'contracts/ethereum/**'
+              # Committed verification keys the verifier contracts are checked against.
+              - 'spp/deployments/**'
               - '.github/workflows/**'
             stellar:
               - 'spp/**'
               - 'package.json'
+              - '.github/workflows/**'
+            circuits:
+              - 'spp/circuits/**'
+              # The circuits test crate builds against these.
+              - 'spp/Cargo.toml'
+              - 'spp/Cargo.lock'
+              - 'spp/rust-toolchain.toml'
+              - 'scripts/circuits/**'
               - '.github/workflows/**'
 
   frontend:
@@ -196,11 +207,56 @@ jobs:
           workspaces: spp
       - run: npm run test:stellar
 
+  # Constraint-removal check of the bridge circuits (scripts/circuits): each
+  # mutant must make its test fail, and the committed report must be the one
+  # this run writes.
+  circuits:
+    needs: changes
+    if: needs.changes.outputs.circuits == 'true'
+    name: Circuits (mutation tests)
+    runs-on: ubuntu-latest
+    env:
+      # spp/circuits/circom.lock; the commit the v2.2.3 tag points to.
+      CIRCOM_VERSION: 2.2.3
+      CIRCOM_REV: ad44e915a12bb047b05745c2884aad9cc8326bc6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      # spp/rust-toolchain.toml pins the toolchain; rustup installs it.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: spp
+          key: circuits
+      - name: Cache circom
+        id: circom-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/circom
+          key: circom-${{ env.CIRCOM_REV }}
+      - name: Install circom
+        if: steps.circom-cache.outputs.cache-hit != 'true'
+        run: cargo install --locked --git https://github.com/iden3/circom --rev "$CIRCOM_REV" circom
+      - run: circom --version | grep -q "$CIRCOM_VERSION"
+      - name: Check out circomlib at spp/circuits/circomlib.lock
+        run: |
+          lock="$(tr -d '[:space:]' < spp/circuits/circomlib.lock)"
+          git init -q spp/circuits/src/circomlib
+          git -C spp/circuits/src/circomlib fetch -q --depth 1 https://github.com/iden3/circomlib.git "$lock"
+          git -C spp/circuits/src/circomlib checkout -q --detach FETCH_HEAD
+      - name: Run the mutations
+        env:
+          ZKROSS_BUILD: ${{ github.workspace }}
+        run: node scripts/circuits/mutate.mjs
+      - name: Check the committed report is current
+        run: git diff --exit-code scripts/circuits/mutation-report.md
+
   # The only required status check. Fails if any job above failed or was
   # cancelled; skipped jobs (unchanged components, pr-title on push) pass.
   ci:
     if: always()
-    needs: [pr-title, secrets, changes, frontend, relayer, indexer, ethereum, stellar]
+    needs: [pr-title, secrets, changes, frontend, relayer, indexer, ethereum, stellar, circuits]
     runs-on: ubuntu-latest
     steps:
       - name: Check every job passed or was skipped

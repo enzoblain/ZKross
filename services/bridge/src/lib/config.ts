@@ -17,7 +17,9 @@ export function loadEnv(): Record<string, string> {
       if (m) env[m[1]] = m[2].trim();
     }
   }
-  return { ...env, ...(process.env as Record<string, string>) };
+  // An empty value means unset, so a .env copied from .env.example keeps every default.
+  const merged: Record<string, string> = { ...env, ...(process.env as Record<string, string>) };
+  return Object.fromEntries(Object.entries(merged).filter(([, v]) => v !== undefined && v.trim() !== ""));
 }
 
 export const env = loadEnv();

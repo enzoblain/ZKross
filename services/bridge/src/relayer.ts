@@ -32,7 +32,8 @@ const MAX_GAS = BigInt(env.ZKROSS_RELAYER_MAX_GAS ?? 6_000_000);
 /** Total Soroban fee cap, in stroops (default 5 XLM). */
 const MAX_STELLAR_FEE = BigInt(env.ZKROSS_RELAYER_MAX_FEE ?? 50_000_000);
 const RATE_PER_MINUTE = Number(env.ZKROSS_RELAYER_RATE ?? 12);
-/** Behind a reverse proxy (HTTPS on a server), rate-limit by the client IP it forwards. */
+/** Behind a reverse proxy (HTTPS on a server), rate-limit by the client IP it forwards: the last
+ * X-Forwarded-For entry, the one the proxy appended (earlier ones are written by the client). */
 const TRUST_PROXY = env.ZKROSS_RELAYER_TRUST_PROXY === "1";
 const MAX_BODY = 256 * 1024;
 /** The relayer's commission: 0 on testnet. */
@@ -67,14 +68,14 @@ export function validate(body: unknown): RelayRequest {
   if (chain === "stellar") {
     if (pool !== STELLAR_POOL) throw new Refused("not a ZKross pool");
     if (!STELLAR_FNS.has(fn)) throw new Refused(`function ${fn} is not relayed`);
-    if (!isObject(args.ext_data) || args.proof === undefined || Object.keys(args).some((k) => k !== "proof" && k !== "ext_data")) {
+    if (!isObject(args.ext_data) || !isObject(args.proof) || Object.keys(args).some((k) => k !== "proof" && k !== "ext_data")) {
       throw new Refused("expected args { proof, ext_data }");
     }
     if (fn === "transact" && amount(args.ext_data.ext_amount) > 0n) throw new Refused("deposits are not relayed");
   } else if (chain === "sepolia") {
     if (!ETH_POOL || pool.toLowerCase() !== ETH_POOL.toLowerCase()) throw new Refused("not a ZKross pool");
     if (!ETH_FNS.has(fn)) throw new Refused(`function ${fn} is not relayed`);
-    if (!isObject(args.extData) || args.proof === undefined || Object.keys(args).some((k) => k !== "proof" && k !== "extData")) {
+    if (!isObject(args.extData) || !isObject(args.proof) || Object.keys(args).some((k) => k !== "proof" && k !== "extData")) {
       throw new Refused("expected args { proof, extData }");
     }
     if (fn === "transact" && amount(args.extData.extAmount) > 0n) throw new Refused("deposits are not relayed");
@@ -183,6 +184,12 @@ export async function status(hash: string): Promise<{ chain: string; hash: strin
 
 // ---------- HTTP ----------
 
+/** The client address a trusted proxy forwarded: the last X-Forwarded-For entry. */
+export function clientIp(header: string | string[] | undefined): string {
+  const list = Array.isArray(header) ? header.join(",") : (header ?? "");
+  return list.split(",").at(-1)?.trim() ?? "";
+}
+
 const hits = new Map<string, { count: number; since: number }>();
 function limited(ip: string): boolean {
   const now = Date.now();
@@ -240,7 +247,7 @@ export function startRelayer(port = PORT) {
       });
       return res.end();
     }
-    const forwarded = TRUST_PROXY ? String(req.headers["x-forwarded-for"] ?? "").split(",")[0].trim() : "";
+    const forwarded = TRUST_PROXY ? clientIp(req.headers["x-forwarded-for"]) : "";
     if (limited(forwarded || req.socket.remoteAddress || "?")) return send(res, 429, { error: "too many requests" }, origin);
     try {
       if (req.method === "POST" && req.url === "/relay") {

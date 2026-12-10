@@ -7,6 +7,11 @@
 // A root posted from a block that is later reorged away would let a claim on
 // Stellar spend liquidity for a bridge out that no longer exists.
 // Holds its own keys (STELLAR poster identity, SEPOLIA_POSTER_KEY).
+// Before posting, the root read from the source pool's RPC is checked against
+// the outbox the indexer (ZKROSS_INDEXER_URL) rebuilt from that pool's events,
+// which it reads from another source (the Stellar data lake, its own Sepolia
+// RPC): a root they disagree on is not posted, and nothing is posted while the
+// indexer reports a root-check mismatch for the source chain.
 //
 //   tsx src/root-poster.ts            loop every ZKROSS_POST_INTERVAL s (60)
 //   tsx src/root-poster.ts --once     one round, then exit
@@ -15,6 +20,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { SEPOLIA_RPC, deployments, env, links, need } from "./lib/config.ts";
 import { poolAbi } from "./lib/eth.ts";
+import { Indexer, type IndexerChain } from "./lib/indexer.ts";
 import * as stellar from "./lib/stellar.ts";
 
 const STELLAR_POOL = deployments.stellarTestnet.zkross.pool as string;
@@ -36,13 +42,29 @@ async function ethRootBlock(): Promise<bigint> {
 
 export type Posted = { direction: string; root: string; tx: string };
 
+/**
+ * Throws unless the indexer agrees that `root` is the outbox root of `chain`'s
+ * pool after `count` leaves, and has no root-check mismatch for that chain.
+ */
+export async function confirmRoot(indexer: Pick<Indexer, "outboxRoot" | "verified">, chain: IndexerChain, count: number, root: bigint) {
+  if ((await indexer.verified(chain)) === false) throw new Error(`the indexer reports a root-check mismatch on ${chain}: not posting`);
+  const indexed = await indexer.outboxRoot(chain, count);
+  if (indexed === null) throw new Error(`the indexer has fewer than ${count} ${chain} outbox leaves yet: not posting`);
+  if (indexed !== root) throw new Error(`the ${chain} outbox root ${root} disagrees with the indexer's ${indexed} at ${count} leaves: not posting`);
+}
+
+const indexer = new Indexer();
+
 /** Stellar outbox root -> Sepolia pool. */
 export async function postStellarRoot(): Promise<Posted | null> {
   if (!ETH_POOL) throw new Error("no Sepolia pool in deployments.json");
-  if (BigInt(stellar.view(STELLAR_POOL, "outbox_next_index")) === 0n) return null;
+  const count = Number(stellar.view(STELLAR_POOL, "outbox_next_index"));
+  if (count === 0) return null;
   const root = BigInt(stellar.view(STELLAR_POOL, "get_outbox_root"));
   const known = await pub.readContract({ address: ETH_POOL, abi: poolAbi, functionName: "isKnownRemoteRoot", args: [root] });
   if (known) return null;
+  // The two views may straddle a ledger: then the root and the count disagree and the check refuses until the next round.
+  await confirmRoot(indexer, "stellar", count, root);
   const wallet = createWalletClient({ account: privateKeyToAccount(need("SEPOLIA_POSTER_KEY") as `0x${string}`), chain: sepolia, transport: http(SEPOLIA_RPC) });
   const hash = await wallet.writeContract({ address: ETH_POOL, abi: poolAbi, functionName: "postRemoteRoot", args: [root] });
   const r = await pub.waitForTransactionReceipt({ hash });
@@ -57,9 +79,11 @@ export async function postEthereumRoot(): Promise<Posted | null> {
   const blockNumber = await ethRootBlock();
   const read = (functionName: string) =>
     pub.readContract({ address: ETH_POOL, abi: poolAbi, functionName, blockNumber } as any) as Promise<bigint>;
-  if ((await read("outboxNextIndex")) === 0n) return null;
+  const count = Number(await read("outboxNextIndex"));
+  if (count === 0) return null;
   const root = await read("getOutboxRoot");
   if (stellar.view(STELLAR_POOL, "is_known_remote_root", { root: root.toString() }) === true) return null;
+  await confirmRoot(indexer, "ethereum", count, root);
   const { txHash } = stellar.invoke("zkross-poster", STELLAR_POOL, "post_remote_root", { root: root.toString() });
   return { direction: "Sepolia -> Stellar", root: root.toString(), tx: links.stellarTx(txHash ?? "") };
 }

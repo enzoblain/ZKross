@@ -1,0 +1,21 @@
+{
+  "chain_id": "31337",
+  "now": "1760000000",
+  "deadline_bucket": "488912",
+  "deployer": "0x00000000000000000000000000000000000AD7E5",
+  "usdc": "0x24154a98a6DD429af07B4AFD8B3F27aD4e9529b0",
+  "pool": "0xc40b1Cd346E5734006A90601Aea21A5E0999154D",
+  "d": [
+    "0x1164f8d9efe4865ad3a18c92d1de0aad2d59aec39c98c601ef877a3f55cd72d8",
+    "0x11973adf34662cd603fda87edd277e9a7943dab89555988e9bdf3b0cb10c7820"
+  ],
+  "d_other": [
+    "0x1b4943f42c84d1720aed45cb0bb7ab5b3e681f6fecd52b078ad0adff0f0f6ba6",
+    "0x15c9f7ce87e13b5e411fe2ebd1fea35c4bff17820cec5d8a92ada4226523e46f"
+  ],
+  "note_leaves": [
+    "0x0f3092cdbc166428f5a37ee53dbf7ddfb9a056ffdcfd1d530cb1ba9b10d6c26d",
+    "0x07e35122f4add42452aefccad14a54258f0a6f166814925aaf58108230956182"
+  ],
+  "remote_root": "0x0fc02607ae162c3d0553ddcda9d60f139a7f38aa0d62f244b0be2e2da6add291"
+}
