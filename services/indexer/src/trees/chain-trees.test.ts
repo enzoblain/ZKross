@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
 import { Store } from '../db.ts'
-import { bridgeOutEvent, noteEvent, SEPOLIA, sepoliaStore } from '../test-helpers.ts'
+import { bridgeOutEvent, noteEvent, SEPOLIA, sepoliaStore, STELLAR } from '../test-helpers.ts'
 import { ChainTrees } from './chain-trees.ts'
 import { MerkleTree, rootFromPath, toHex } from './merkle.ts'
 
@@ -22,6 +22,20 @@ describe('ChainTrees', () => {
       assert.equal(toHex(rootFromPath(trees.outbox.leaf(i), i, trees.outbox.path(i))), SEPOLIA.outboxRoot)
     }
     assert.deepEqual(trees.gaps, { notes: null, outbox: null })
+  })
+
+  it("rebuilds the Stellar pool's on-chain outbox root and accepted note root from its events", () => {
+    const store = new Store(':memory:')
+    const events = [...STELLAR.notes.map((c, i) => noteEvent(i, c, 1000 + i)), ...STELLAR.outbox.map((c, i) => bridgeOutEvent(2 * i, c, 2000 + i))]
+    store.applyBatch('stellar', events, [], cursor(STELLAR.ledger + 1))
+    const trees = new ChainTrees(store, 'stellar').sync()
+    assert.equal(trees.notes.size, STELLAR.nextIndex)
+    assert.equal(trees.outbox.size, STELLAR.outboxNextIndex)
+    assert.equal(toHex(trees.notes.root()), STELLAR.root)
+    assert.equal(toHex(trees.outbox.root()), STELLAR.outboxRoot)
+    for (let i = 0; i < trees.outbox.size; i++) {
+      assert.equal(toHex(rootFromPath(trees.outbox.leaf(i), i, trees.outbox.path(i))), STELLAR.outboxRoot)
+    }
   })
 
   it('appends new rows on sync', () => {

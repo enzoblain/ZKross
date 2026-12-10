@@ -337,9 +337,20 @@ constants and zero hashes from
 taken out of SPP's code that the Solidity port is generated from, so no
 constant is copied by hand. `trees/merkle.test.ts` checks it against that
 file's hashes and tree roots and against the outbox roots of the `SPEC.md`
-vectors; `trees/chain-trees.test.ts` checks that the trees rebuilt from the
-Sepolia pool's real events (recorded in `fixtures/sepolia-trees.json` with the
-roots the pool reported at that block) give the pool's on-chain roots.
+vectors; `trees/chain-trees.test.ts` checks that the trees rebuilt from each
+pool's real events give its on-chain roots: the Sepolia pool's
+(`fixtures/sepolia-trees.json`, with the roots it reported at block
+12,304,622) and the Stellar pool's (`fixtures/stellar-trees.json`, with the
+outbox root it reported at ledger 6,175,550 and the note root its
+`is_known_root` accepted). `api.test.ts` checks that the Merkle path the API
+serves for every Sepolia leaf rebuilds the on-chain root.
+
+**Measured by task 1.4** on a full local run (2026-12-09 and 10): both
+checks passed against the live pools, Sepolia at block 12,304,750 (108 notes,
+36 outbox leaves) and Stellar at ledger 6,175,550 (82 notes, 20 outbox
+leaves). Rebuilding both trees of both chains at start takes about 35 ms.
+On a laptop, the Stellar catch-up only progresses while the machine is awake:
+it pauses during sleep and resumes from its cursor.
 
 ## HTTP API (task 1.4)
 

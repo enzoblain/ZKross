@@ -117,3 +117,19 @@ export function sepoliaStore(): Store {
   store.applyBatch('ethereum', events, [], { next: SEPOLIA.block + 1, rpcCursor: null })
   return store
 }
+
+/**
+ * Real Stellar pool leaves recorded at `ledger` (task 1.4): `root` is the note
+ * root rebuilt from them, which the pool's `is_known_root` accepted then, and
+ * `outboxRoot` / `outboxNextIndex` are what `get_outbox_root` and
+ * `outbox_next_index` returned.
+ */
+export const STELLAR = JSON.parse(fs.readFileSync(new URL('./fixtures/stellar-trees.json', import.meta.url), 'utf8')) as {
+  ledger: number
+  notes: string[]
+  outbox: string[]
+  root: string
+  nextIndex: number
+  outboxRoot: string
+  outboxNextIndex: number
+}
