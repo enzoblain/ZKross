@@ -55,7 +55,7 @@ The contract is 63,905 bytes (48.8% of the 131,072-byte limit). The figures are 
 
 ## Findings and fixes
 
-All fixes are in pull request [#18](https://github.com/enzoblain/ZKross/pull/18) (five commits; the SHAs below are the pull request's, and the squash merge replaces them on `feature/hardening`). The full table with the severity of each finding is in [threat model section 7](threat-model.md#7-outcomes-task-26); section 7 is renamed *Outcomes (task 2.6)* by #18 and records the outcome of each.
+All fixes are in pull request [#18](https://github.com/enzoblain/ZKross/pull/18) (five commits; the SHAs below are the pull request's, and the squash merge replaces them on `feature/hardening`). The full table with the severity of each finding is in [threat model section 7](threat-model.md#7-findings-for-task-26); section 7 records the outcome of each once #18 is merged.
 
 | Finding | Severity | Outcome | Commit |
 | --- | --- | --- | --- |
