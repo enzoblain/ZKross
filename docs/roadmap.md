@@ -2,7 +2,7 @@
 
 The task breakdown of ZKross for the Stellar Instawards sprint (December 1 to 30, 2026). Every agent picks a task here, works only on it in a session of its own, and updates its status in its own pull request.
 
-Last updated: 2026-12-09.
+Last updated: 2026-12-10.
 
 Crunch mode starts 2026-12-27; merge freeze 2026-12-30 18:00 Europe/Paris (see `CLAUDE.md`). Anything not done by the crunch is cut or reduced. Deliverable 3 is optional in the statement of work: cut it before cutting M1 or M2.
 
@@ -12,7 +12,7 @@ States: ⬜ to do, 🔄 in progress, ✅ done, ✂️ cut.
 | # | Milestone | Feature branch | Done when | Status |
 |---|-----------|----------------|-----------|--------|
 | M0 | Repository set up for agents | — | `chore/repo-setup` merged, `ci` required on `main` | ✅ |
-| M1 | Persistent indexer and full-history recovery (Deliverable 1) | `feature/indexer` | The app recovers a private balance and the Admin view shows transfers older than 7 days, from the indexer, which runs on the user's machine for now; the public API URL required by the statement of work moves to M3 | 🔄 |
+| M1 | Persistent indexer and full-history recovery (Deliverable 1) | `feature/indexer` | The app recovers a private balance and the Admin view shows transfers older than 7 days, from the indexer, which runs on the user's machine for now; the public API URL required by the statement of work moves to M3 | ✅ |
 | M2 | Security hardening (Deliverable 2) | `feature/hardening` | Threat model, adversarial and mutation tests in CI, resource-cost table and fixes merged; hardening report in `docs/security/` | ⬜ |
 | M3 | Public testnet beta (Deliverable 3a) | `feature/public-beta` | Public beta URL live with monitoring; two-way transfers made on it, hashes recorded | ⬜ |
 | M4 | "Groth16 on Soroban" reference (Deliverable 3b) | `feature/groth16-reference` | Standalone example and tutorial pass their own CI and are published | ⬜ |
@@ -34,7 +34,7 @@ Feature branch: `feature/indexer`
 | 1.4 | Outbox trees and HTTP API: events, Merkle paths, encrypted notes (hard) | services | 1.2, 1.3 | `feat/indexer-api` | `services/indexer/` | Merkle paths from the API match the on-chain roots in a test; the root check of `docs/indexer.md` (Ingestion rule 5) runs after each catch-up on both chains and fills `cursors.verified`, `verified_at` and `/v1/status`; `GET` routes documented in `docs/indexer.md` | ✅ |
 | 1.5 | "Recover from chain" reads the indexer, RPC fallback | apps | 1.4 | `feat/indexer-recovery` | `apps/frontend/src/` | Vitest covers indexer and fallback paths; the indexer's history is checked against the chains on testnet | ✅ |
 | 1.6 | Admin view reads the indexer for both chains | apps | 1.4 | `feat/indexer-admin` | `apps/frontend/src/` | Admin view lists transfers older than 7 days, with their bridge links |✅ |
-| 1.7 | Indexer running on the user's machine with the app pointed at it | services | 1.4 | `feat/indexer-deploy` | `scripts/`, `services/indexer/`, `docs/indexer.md` | One documented command starts the indexer locally, it resumes after a restart, and the app's recovery and Admin view read from it; with the user: clear site data, Recover from chain with a wallet signature, full balance restored | 🔄 |
+| 1.7 | Indexer running on the user's machine with the app pointed at it | services | 1.4 | `feat/indexer-deploy` | `scripts/`, `services/indexer/`, `docs/indexer.md` | One documented command starts the indexer locally, it resumes after a restart, and the app's recovery and Admin view read from it; with the user: clear site data, Recover from chain with a wallet signature, full balance restored | ✅ |
 
 ## M2 — Security hardening (`feature/hardening`)
 

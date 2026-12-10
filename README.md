@@ -278,7 +278,7 @@ how to fix it. Ctrl+C stops everything.
 The browser prover and circuit files must be staged once in
 `apps/frontend/public/zk`: `bash scripts/build/stage-zk.sh` (or
 `scripts/build/sync-frontend.sh` for the WSL build mirror). Without them the
-site loads but cannot generate proofs. The refund attester runs separately:
+site loads but cannot generate proofs. Rebuild them with the same command after any change to `prover/`: a stale build lacks `encryptionKey`. The refund attester runs separately:
 `npm run refund-attester` in `services/bridge`.
 
 ### Windows (WSL2)
