@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Groth16 on Soroban</title>
+    <style>
+      body { font: 15px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; }
+      fieldset { margin: 1rem 0; border: 1px solid #ccc; border-radius: 6px; }
+      label { display: inline-block; margin-right: 1rem; }
+      input { font: inherit; }
+      input[name='contract'] { width: 100%; font-family: monospace; }
+      button { font: inherit; margin-right: 0.5rem; }
+      pre { background: #f4f4f4; padding: 0.75rem; overflow-x: auto; white-space: pre-wrap; word-break: break-all; }
+    </style>
+  </head>
+  <body>
+    <h1>Groth16 on Soroban</h1>
+    <p>
+      Prove you know two factors <code>a</code> and <code>b</code> (neither equal to 1) of
+      <code>c = a · b</code>, bound to a public <code>tag</code>, then verify the proof on Stellar
+      testnet. The factors never leave this page.
+    </p>
+
+    <fieldset>
+      <legend>1. Prove in the browser</legend>
+      <label>a <input name="a" value="3" size="6" /></label>
+      <label>b <input name="b" value="11" size="6" /></label>
+      <label>tag <input name="tag" value="42" size="6" /></label>
+      <button id="prove">Prove</button>
+    </fieldset>
+
+    <fieldset>
+      <legend>2. Verify on testnet</legend>
+      <label style="display: block">Contract ID <input name="contract" placeholder="C..." /></label>
+      <p>
+        <button id="verify" disabled>Verify (simulation, no wallet)</button>
+        <button id="record" disabled>Record with Freighter</button>
+      </p>
+    </fieldset>
+
+    <pre id="log">Ready.</pre>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

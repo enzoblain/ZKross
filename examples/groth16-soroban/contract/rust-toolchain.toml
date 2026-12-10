@@ -1,0 +1,5 @@
+# Same toolchain as the ZKross contracts (VERSIONS.md).
+[toolchain]
+channel = "1.97.1"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32v1-none"]

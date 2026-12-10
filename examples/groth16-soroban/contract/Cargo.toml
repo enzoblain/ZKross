@@ -1,0 +1,30 @@
+[package]
+name = "groth16-verifier-example"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = "28.0.0"
+
+[dev-dependencies]
+hex = "0.4"
+serde_json = "1"
+soroban-sdk = { version = "28.0.0", features = ["testutils"] }
+
+# Soroban's recommended release profile: small WASM, overflow checks kept.
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+debug = 0
+strip = "symbols"
+debug-assertions = false
+panic = "abort"
+codegen-units = 1
+lto = true
