@@ -188,10 +188,17 @@ every 2 hours per address and chain). Stellar accounts need a USDC trustline.
 
 **Trust assumptions (testnet)**
 
-- An operator-run root poster and refund attester, and a single relayer. They
-  can stall the system but cannot steal funds or forge proofs.
+- An operator-run root poster and refund attester. Neither can forge proofs,
+  but both are trusted with funds: a fake outbox root would let anyone claim
+  from the destination pool, and a false "not claimed" attestation would pay
+  a bridged amount twice.
+- A single relayer. It can delay or refuse requests and sees client IP
+  addresses, but cannot change what a proof binds.
 - A single auditor key (Global View Key) that can decrypt everything.
 - A single-party trusted setup for the Groth16 keys.
+
+The full list of actors, assets, threats and accepted risks is in
+[`docs/security/threat-model.md`](docs/security/threat-model.md).
 
 ## Architecture
 
