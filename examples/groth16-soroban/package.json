@@ -9,7 +9,7 @@
     "setup": "bash scripts/setup.sh",
     "prove": "node scripts/prove.mjs",
     "fixtures": "node scripts/fixtures.mjs",
-    "test": "node --test test/",
+    "test": "node --test test/*.test.mjs",
     "dev": "vite",
     "build": "vite build"
   },
