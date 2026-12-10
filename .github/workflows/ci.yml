@@ -110,6 +110,8 @@ jobs:
               - '.github/workflows/**'
             ethereum:
               - 'contracts/ethereum/**'
+              # Committed verification keys the verifier contracts are checked against.
+              - 'spp/deployments/**'
               - '.github/workflows/**'
             stellar:
               - 'spp/**'
