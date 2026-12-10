@@ -9,15 +9,22 @@
 import { Indexer, type IndexerChain } from "./lib/indexer.ts";
 import { type Chain, type Message, claimNullifierOf, messageOf } from "./refund-attester.ts";
 
-export type Flagged = { chain: Chain; c: string; claimNullifier: string };
+export type Flagged = { chain: Chain; c: string; claimNullifier: string } | { chain: Chain; c: string; unauditable: string };
 
 const other = (c: Chain): IndexerChain => (c === "stellar" ? "ethereum" : "stellar");
 
-/** The refunded messages among `refunded` whose claim nullifier is in `spent` (0x-hex, lowercase). */
+/** The refunded messages among `refunded` whose claim nullifier is in `spent` (0x-hex, lowercase), and
+ * those whose ciphertext cannot give one (does not decrypt or rebuild C): unauditable, also flagged. */
 export function refundsOfClaimedMessages(refunded: Message[], spent: Set<string>, claimNullifier: (m: Message) => bigint): Flagged[] {
   const out: Flagged[] = [];
   for (const m of refunded) {
-    const cn = `0x${claimNullifier(m).toString(16).padStart(64, "0")}`;
+    let cn: string;
+    try {
+      cn = `0x${claimNullifier(m).toString(16).padStart(64, "0")}`;
+    } catch (e) {
+      out.push({ chain: m.chain, c: m.c.toString(), unauditable: (e as Error).message.split("\n")[0] });
+      continue;
+    }
     if (spent.has(cn)) out.push({ chain: m.chain, c: m.c.toString(), claimNullifier: cn });
   }
   return out;
@@ -40,7 +47,12 @@ export async function audit(indexer: Pick<Indexer, "bridgeOuts" | "claimNullifie
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   const { refunds, flagged } = await audit();
-  for (const f of flagged) console.error(`[audit] ${f.chain} message ${f.c} was refunded, but its claim nullifier ${f.claimNullifier} is spent on the other chain`);
+  for (const f of flagged)
+    console.error(
+      "unauditable" in f
+        ? `[audit] ${f.chain} message ${f.c} was refunded, but its claim nullifier cannot be derived: ${f.unauditable}`
+        : `[audit] ${f.chain} message ${f.c} was refunded, but its claim nullifier ${f.claimNullifier} is spent on the other chain`,
+    );
   console.log(`[audit] ${refunds} refunds checked, ${flagged.length} flagged`);
   process.exitCode = flagged.length > 0 ? 1 : 0;
 }

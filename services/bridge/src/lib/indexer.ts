@@ -30,6 +30,7 @@ export class Indexer {
   async get(path: string): Promise<any | null> {
     const r = await this.fetchImpl(`${this.base}${path}`);
     if (r.status === 404) return null;
+    if (r.status === 429) throw new Error(`indexer ${path}: rate-limited (HTTP 429); raise ZKROSS_INDEXER_RATE or retry later`);
     if (r.status !== 200) throw new Error(`indexer ${path}: HTTP ${r.status}`);
     return r.json();
   }

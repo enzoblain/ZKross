@@ -153,6 +153,17 @@ test("flags a refund whose claim nullifier is spent on the other chain", async (
     refundsOfClaimedMessages([msg("stellar", 1n), msg("stellar", 2n)], new Set([hex(102n)]), (m) => m.c + 100n),
     [{ chain: "stellar", c: "2", claimNullifier: hex(102n) }],
   );
+  // A ciphertext that does not decrypt is reported, not fatal.
+  assert.deepEqual(
+    refundsOfClaimedMessages([msg("sepolia", 3n), msg("sepolia", 2n)], new Set([hex(102n)]), (m) => {
+      if (m.c === 3n) throw new Error("decrypted fields do not rebuild C 3");
+      return m.c + 100n;
+    }),
+    [
+      { chain: "sepolia", c: "3", unauditable: "decrypted fields do not rebuild C 3" },
+      { chain: "sepolia", c: "2", claimNullifier: hex(102n) },
+    ],
+  );
   // Both directions through the indexer: refunded Stellar message 2 was claimed on Sepolia.
   const { indexer } = fakeIndexer({
     "/v1/stellar/bridge-outs": [out(1, 1n, "refunded"), out(2, 1n, "refunded"), out(3, 1n, "finalized")],
@@ -171,4 +182,10 @@ test("reads go through a read-only identity, not the admin", () => {
   assert.equal(source, stellar.READER_IDENTITY);
   assert.notEqual(source, "zkross-deployer");
   assert.ok(argv.includes("--send=no"));
+});
+
+test("an empty .env value counts as unset", async () => {
+  process.env.ZKROSS_EMPTY_FOR_TEST = "";
+  const { loadEnv } = await import("./lib/config.ts");
+  assert.equal(loadEnv().ZKROSS_EMPTY_FOR_TEST, undefined);
 });

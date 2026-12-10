@@ -100,10 +100,13 @@ const live = (status: IngestStatus & { source?: ChainLive['source'] }, checker: 
 /** The remote-root check of one chain, recomputed only when its posted roots or the paired outbox changed. */
 function remoteRoots(chain: 'stellar' | 'ethereum') {
   const paired = chain === 'stellar' ? trees.ethereum : trees.stellar
-  const posted = store.db.prepare('SELECT COUNT(*) AS n FROM remote_roots WHERE chain = ?')
+  // Count and last seq of the posted roots, so a reorg that replaces one is noticed.
+  const posted = store.db.prepare('SELECT COUNT(*) AS n, MAX(seq) AS seq FROM remote_roots WHERE chain = ?')
   let last: { key: string; check: RemoteRootCheck } | null = null
   return () => {
-    const key = `${(posted.get(chain) as { n: number }).n}:${paired.sync().outbox.size}`
+    const p = posted.get(chain) as { n: number; seq: number | null }
+    const outbox = paired.sync().outbox
+    const key = `${p.n}:${p.seq}:${outbox.size}:${outbox.root()}`
     if (last?.key !== key) {
       last = { key, check: checkRemoteRoots(store, chain, paired) }
       if (last.check.unmatched.length > 0) log(`${chain}: remote roots not (yet) in the paired outbox: ${last.check.unmatched.join(', ')}`)
