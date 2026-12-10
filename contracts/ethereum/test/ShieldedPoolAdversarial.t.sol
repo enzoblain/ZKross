@@ -213,13 +213,18 @@ contract ShieldedPoolAdversarialTest is BridgeTestBase {
         _acceptIn(p);
         vm.expectRevert(ShieldedPool.AlreadyClaimed.selector);
         pool.bridgeIn(p, ext);
-        assertFalse(pool.isKnownRoot(_rootAfterOneMorePair()));
+        assertFalse(pool.isKnownRoot(_rootAfterInserting(p.outputCommitment0, p.outputCommitment1)));
     }
 
-    /// The note root a second claim would have produced (it must never appear).
-    function _rootAfterOneMorePair() internal returns (uint256 r) {
+    /// The note root the pool would have after inserting the pair (c0, c1)
+    /// next; state is restored.
+    function _rootAfterInserting(uint256 c0, uint256 c1) internal returns (uint256 r) {
         uint256 snap = vm.snapshotState();
-        _transactSpending(pool, 0xFFFF);
+        (ShieldedPool.Proof memory p, ShieldedPool.ExtData memory e) = _mkProof(pool, 0xFFFF, TRACEABLE);
+        p.outputCommitment0 = c0;
+        p.outputCommitment1 = c1;
+        _accept(p, _pt(1, 2));
+        pool.transact(p, e);
         r = pool.getRoot();
         vm.revertToState(snap);
     }
@@ -380,7 +385,10 @@ contract ShieldedPoolAdversarialTest is BridgeTestBase {
     }
 
     /// Signatures for which `ecrecover` returns the zero address (r = 0, and
-    /// r >= n) are refused, whatever the attester is.
+    /// r >= n) are refused. The constructor refuses a zero attester, so
+    /// `signer == attester` alone already refuses them: the pool's
+    /// `signer != address(0)` check is defence in depth, and this test pins
+    /// the outcome, not that check.
     function test_advSignatureRecoveringToZeroIsRefused() public {
         ShieldedPool.BridgeOutProof memory p = _doBridgeOut(1, 2, 0xC);
         _toSettleTime(p.deadlineBucket);
@@ -569,13 +577,20 @@ contract ShieldedPoolAdversarialTest is BridgeTestBase {
         pool.updateAdmin(stranger);
         vm.expectRevert(ShieldedPool.NotAuthorized.selector);
         pool.cancelAdminTransfer();
-        vm.expectRevert(ShieldedPool.NoPendingAdmin.selector);
-        pool.acceptAdmin();
         vm.expectRevert(ShieldedPool.NotAuthorized.selector);
         pool.pauseDeposits();
         vm.expectRevert(ShieldedPool.NotAuthorized.selector);
         pool.unpauseDeposits();
         vm.stopPrank();
+
+        // acceptAdmin answers NoPendingAdmin before its sender check, so the
+        // sender check is exercised with a transfer pending to someone else.
+        vm.prank(admin);
+        pool.updateAdmin(makeAddr("nextAdmin"));
+        vm.prank(stranger);
+        vm.expectRevert(ShieldedPool.NotAuthorized.selector);
+        pool.acceptAdmin();
+        assertEq(pool.getAdmin(), admin);
     }
 
     function _contains(bytes4[] memory v, bytes4 s) internal pure returns (bool) {
@@ -834,7 +849,9 @@ contract ShieldedPoolAdversarialTest is BridgeTestBase {
     }
 
     /// The real bridge_out proof with each of its points moved off the curve
-    /// (A, B, C), set to zero, or given a coordinate >= q. A failing curve
+    /// (A, B, C), set to zero, or given a coordinate >= q; and B replaced by
+    /// a point on the G2 twist outside the order-r subgroup (G1 has cofactor
+    /// 1, so A and C need no such case), or by the point at infinity. A failing curve
     /// precompile burns the gas it was given, so each bad call gets a fixed
     /// budget (the submitter pays for it; nothing changes in the pool).
     function test_advBridgeOutRefusesPointsOffTheCurve() public {
@@ -862,9 +879,48 @@ contract ShieldedPoolAdversarialTest is BridgeTestBase {
         (z.proof[0], z.proof[1], z.proof[6], z.proof[7]) = (0, 0, 0, 0);
         vm.expectRevert(ShieldedPool.InvalidProof.selector);
         c.pool.bridgeOut{gas: BAD_PROOF_GAS}(z, ext);
+
+        // B on the twist but not in the subgroup: x = 1, y = sqrt(1 + b').
+        // Found and checked outside the EVM ([r]B != O); on-curve checked here.
+        (uint256 y0, uint256 y1) = (TWIST_Y0, TWIST_Y1);
+        assertTrue(_onTwist(1, 0, y0, y1), "B is on the twist");
+        ShieldedPool.BridgeOutProof memory w = _copyOut(ok);
+        // Words 2-5 are B.x.c1, B.x.c0, B.y.c1, B.y.c0.
+        (w.proof[2], w.proof[3], w.proof[4], w.proof[5]) = (0, 1, y1, y0);
+        vm.expectRevert(ShieldedPool.InvalidProof.selector);
+        c.pool.bridgeOut{gas: BAD_PROOF_GAS}(w, ext);
+
+        // B the point at infinity.
+        ShieldedPool.BridgeOutProof memory zb = _copyOut(ok);
+        (zb.proof[2], zb.proof[3], zb.proof[4], zb.proof[5]) = (0, 0, 0, 0);
+        vm.expectRevert(ShieldedPool.InvalidProof.selector);
+        c.pool.bridgeOut{gas: BAD_PROOF_GAS}(zb, ext);
         assertFalse(c.pool.isSpent(ok.inputNullifiers[0]));
 
         c.pool.bridgeOut(ok, ext);
+    }
+
+    uint256 constant BN_Q = 21888242871839275222246405745257275088696311157297823662689037894645226208583;
+    uint256 constant TWIST_Y0 = 18278151005453108793778860132295291098363647455926340152056652516292830556603;
+    uint256 constant TWIST_Y1 = 5912654199736721486680175016176231956195085055698687135131307249486702594212;
+    /// b' = 3 / (9 + u), the BN254 twist coefficient.
+    uint256 constant TWIST_B0 = 19485874751759354771024239261021720505790618469301721065564631296452457478373;
+    uint256 constant TWIST_B1 = 266929791119991161246907387137283842545076965332900288569378510910307636690;
+
+    /// (a0 + a1 u)(b0 + b1 u) in Fq2, u^2 = -1.
+    function _fq2Mul(uint256 a0, uint256 a1, uint256 b0, uint256 b1) internal pure returns (uint256, uint256) {
+        return (
+            addmod(mulmod(a0, b0, BN_Q), BN_Q - mulmod(a1, b1, BN_Q), BN_Q),
+            addmod(mulmod(a0, b1, BN_Q), mulmod(a1, b0, BN_Q), BN_Q)
+        );
+    }
+
+    /// y^2 == x^3 + b' on the BN254 G2 twist.
+    function _onTwist(uint256 x0, uint256 x1, uint256 y0, uint256 y1) internal pure returns (bool) {
+        (uint256 yy0, uint256 yy1) = _fq2Mul(y0, y1, y0, y1);
+        (uint256 xx0, uint256 xx1) = _fq2Mul(x0, x1, x0, x1);
+        (uint256 x30, uint256 x31) = _fq2Mul(xx0, xx1, x0, x1);
+        return yy0 == addmod(x30, TWIST_B0, BN_Q) && yy1 == addmod(x31, TWIST_B1, BN_Q);
     }
 
     /// A deep copy (memory structs and arrays are references).
