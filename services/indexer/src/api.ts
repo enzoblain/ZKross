@@ -10,7 +10,7 @@ import { redactUrls } from './http.ts'
 import type { Queries } from './queries.ts'
 import type { ChainTrees } from './trees/chain-trees.ts'
 import { toHex, type MerkleTree } from './trees/merkle.ts'
-import type { RootCheck } from './verify.ts'
+import type { RemoteRootCheck, RootCheck } from './verify.ts'
 
 /** What the ingesters know that the database does not. */
 export type ChainLive = {
@@ -37,6 +37,8 @@ export type ApiOptions = {
   ratePerMinute: number
   /** Read the client IP from the last `X-Forwarded-For` address, the one the proxy or tunnel added. */
   trustProxy: boolean
+  /** The remote roots posted on each chain, compared with the paired outbox (threat model F-8). */
+  remoteRoots?: Record<Chain, () => RemoteRootCheck>
   /** Clients the rate limit tracks at once (default 10,000); past it the oldest is forgotten. */
   maxClients?: number
   now?: () => number
@@ -134,6 +136,7 @@ export function createApi(o: ApiOptions): http.RequestListener {
       source: live.source,
       stalled: live.stalled,
       lastError: live.lastError && redactUrls(live.lastError),
+      remoteRoots: o.remoteRoots?.[chain]() ?? null,
     }
   }
 

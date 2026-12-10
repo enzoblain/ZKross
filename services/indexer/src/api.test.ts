@@ -43,6 +43,10 @@ describe('HTTP API', () => {
       queries: new Queries(store),
       trees: { stellar: new ChainTrees(store, 'stellar'), ethereum: new ChainTrees(store, 'ethereum') },
       live: { stellar: () => live.stellar, ethereum: () => live.ethereum },
+      remoteRoots: {
+        stellar: () => ({ posted: 1, unmatched: ['0x01'], pairedOutboxCount: 2 }),
+        ethereum: () => ({ posted: 0, unmatched: [], pairedOutboxCount: 2 }),
+      },
       now: () => NOW,
     })
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
@@ -108,6 +112,7 @@ describe('HTTP API', () => {
     assert.equal(outs.body.items[0].outboxIndex, 0)
     assert.equal(outs.body.items[0].encryptedBridgeMessage, '0xcc')
     assert.equal(outs.body.items[0].ledger, 501)
+    assert.equal(outs.body.items[0].settlement, null)
     assert.deepEqual(outs.body.indexedTo, { ledger: 503, time: outs.body.indexedTo.time })
 
     const events = await get('/v1/stellar/events')
@@ -136,6 +141,7 @@ describe('HTTP API', () => {
     assert.equal(body.ethereum.notes, SEPOLIA.nextIndex)
     assert.equal(body.ethereum.lag, 3)
     assert.equal(body.ethereum.reorgs, 0)
+    assert.deepEqual(body.stellar.remoteRoots, { posted: 1, unmatched: ['0x01'], pairedOutboxCount: 2 })
     store.setVerified('ethereum', true, 77)
     const after = (await get('/v1/status')).body
     assert.equal(after.ethereum.verified, true)

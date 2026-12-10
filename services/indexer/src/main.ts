@@ -17,7 +17,7 @@ import { StellarIngester } from './stellar/ingest.ts'
 import { stellarPoolReader } from './stellar/pool-reader.ts'
 import { RpcSource } from './stellar/rpc-source.ts'
 import { ChainTrees } from './trees/chain-trees.ts'
-import { RootChecker } from './verify.ts'
+import { checkRemoteRoots, RootChecker, type RemoteRootCheck } from './verify.ts'
 
 const log = (message: string) => console.log(`[indexer] ${new Date().toISOString()} ${message}`)
 
@@ -97,10 +97,26 @@ const live = (status: IngestStatus & { source?: ChainLive['source'] }, checker: 
   check: checker.last,
   checkError: checker.error,
 })
+/** The remote-root check of one chain, recomputed only when its posted roots or the paired outbox changed. */
+function remoteRoots(chain: 'stellar' | 'ethereum') {
+  const paired = chain === 'stellar' ? trees.ethereum : trees.stellar
+  const posted = store.db.prepare('SELECT COUNT(*) AS n FROM remote_roots WHERE chain = ?')
+  let last: { key: string; check: RemoteRootCheck } | null = null
+  return () => {
+    const key = `${(posted.get(chain) as { n: number }).n}:${paired.sync().outbox.size}`
+    if (last?.key !== key) {
+      last = { key, check: checkRemoteRoots(store, chain, paired) }
+      if (last.check.unmatched.length > 0) log(`${chain}: remote roots not (yet) in the paired outbox: ${last.check.unmatched.join(', ')}`)
+    }
+    return last.check
+  }
+}
+
 const server = await startApi({
   ...config.api,
   queries: new Queries(store),
   trees,
+  remoteRoots: { stellar: remoteRoots('stellar'), ethereum: remoteRoots('ethereum') },
   live: { stellar: live(ingester.status, checkers.stellar), ethereum: live(sepolia.status, checkers.ethereum) },
 })
 log(`API on http://${config.api.host}:${config.api.port}`)
