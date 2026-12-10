@@ -414,7 +414,7 @@ cd spp && cargo test -p pool-gvk                      # Stellar pool and bridge
 cd spp && cargo test -p circuits --release prove_bridge  # bridge circuits with real proofs
 cd services/bridge && npm test                        # relayer (needs the .env keys)
 npm run test:indexer                                  # indexer: ingestion on recorded ledgers, pages and logs; trees and API against recorded Sepolia roots
-npm run test:groth16-example                          # standalone Groth16-on-Soroban example: encoder and contract
+npm run test:groth16-example                          # standalone Groth16-on-Soroban example: setup (needs circom), encoder, contract
 ```
 
 **End to end on the live testnets** (the bridge service must be running):

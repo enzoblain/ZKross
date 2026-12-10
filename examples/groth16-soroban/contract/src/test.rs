@@ -121,6 +121,17 @@ fn rejects_an_input_not_below_r() {
 }
 
 #[test]
+fn a_malformed_point_traps_instead_of_returning_invalid_proof() {
+    // Bytes that are not a curve point make the BN254 host function trap: the
+    // caller gets a host error, not Error::InvalidProof.
+    let env = Env::default();
+    let client = setup(&env);
+    let (mut proof, inputs) = fixture_proof(&env);
+    proof.a = BytesN::from_array(&env, &[0x01; 64]);
+    assert!(matches!(client.try_verify(&proof, &inputs), Err(Err(_))));
+}
+
+#[test]
 fn rejects_a_wrong_number_of_inputs() {
     let env = Env::default();
     let client = setup(&env);

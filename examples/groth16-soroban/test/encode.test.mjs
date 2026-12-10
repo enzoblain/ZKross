@@ -46,6 +46,18 @@ test('a factor equal to 1 cannot be proved', { skip: noKeys }, async () => {
   await assert.rejects(snarkjs.groth16.fullProve({ a: '1', b: '42', tag: '1' }, keys.wasm, keys.zkey));
 });
 
+test('a factor of 64 bits or more cannot be proved', { skip: noKeys }, async () => {
+  // Without the range checks, a = 2, b = c / 2 mod r would "factor" any c.
+  const c = 33n;
+  const halfC = (c * ((BN254_R + 1n) / 2n)) % BN254_R;
+  await assert.rejects(
+    snarkjs.groth16.fullProve({ a: '2', b: halfC.toString(), tag: '1' }, keys.wasm, keys.zkey),
+  );
+  await assert.rejects(
+    snarkjs.groth16.fullProve({ a: '2', b: (1n << 64n).toString(), tag: '1' }, keys.wasm, keys.zkey),
+  );
+});
+
 test('encoded fixtures match the snarkjs fixtures', () => {
   // `npm run fixtures` rewrites both after a new setup or proof.
   assert.deepEqual(read('contract/fixtures/vk.json'), encodeVerificationKey(vk));

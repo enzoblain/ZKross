@@ -44,6 +44,11 @@ $('#prove').addEventListener('click', () =>
     const input = Object.fromEntries(
       ['a', 'b', 'tag'].map((name) => [name, $(`input[name=${name}]`).value.trim()]),
     );
+    // Forget the previous proof first, so a failed prove never leaves an old
+    // proof behind the buttons while the form shows new values.
+    encoded = undefined;
+    $('#verify').disabled = true;
+    $('#record').disabled = true;
     $('#log').textContent = 'Proving...';
     const started = performance.now();
     const { proof, publicSignals } = await snarkjs.groth16.fullProve(
@@ -104,7 +109,13 @@ $('#record').addEventListener('click', () =>
     const sent = await server.sendTransaction(
       TransactionBuilder.fromXDR(signed.signedTxXdr, Networks.TESTNET),
     );
-    if (sent.status === 'ERROR') throw new Error(`send failed: ${sent.status}`);
+    // Anything but PENDING (ERROR, DUPLICATE, TRY_AGAIN_LATER) means the
+    // transaction is not in the ledger queue: polling would only time out.
+    if (sent.status !== 'PENDING') {
+      const detail = sent.errorResult?.toXDR?.('base64');
+      const reason = detail ? ` (error result XDR ${detail})` : '';
+      throw new Error(`send returned ${sent.status}${reason}`);
+    }
     log(`Sent ${sent.hash}, waiting...`);
     const result = await server.pollTransaction(sent.hash);
     log(`record → ${result.status}: https://stellar.expert/explorer/testnet/tx/${sent.hash}`);

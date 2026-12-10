@@ -13,7 +13,7 @@
     "test:frontend": "npm run test --workspace=apps/frontend",
     "test:indexer": "npm test --workspace=services/indexer",
     "indexer": "npm run indexer --workspace=services/indexer --",
-    "test:groth16-example": "npm test --prefix examples/groth16-soroban && cargo test --manifest-path examples/groth16-soroban/contract/Cargo.toml --locked"
+    "test:groth16-example": "npm ci --prefix examples/groth16-soroban && npm run setup --prefix examples/groth16-soroban && npm test --prefix examples/groth16-soroban && cargo test --manifest-path examples/groth16-soroban/contract/Cargo.toml --locked"
   },
   "repository": {
     "type": "git",

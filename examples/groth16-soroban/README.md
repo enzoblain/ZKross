@@ -11,8 +11,15 @@ whoever ran it could forge proofs.
 
 ## What it proves
 
-`circuit/multiplier.circom`: "I know `a` and `b`, neither equal to 1, such that
-`a · b = c`", for a public product `c` and a public `tag`. The factors stay private.
+`circuit/multiplier.circom`: "I know `a` and `b`, both below 2⁶⁴ and neither equal to 1,
+such that `a · b = c`", for a public product `c` and a public `tag`. The factors stay
+private.
+
+The range checks are what make this a statement at all. Circuits compute modulo the BN254
+scalar field size `r`, where every `c` has a "factorisation" `a = 2`, `b = c / 2 mod r`.
+With both factors below 2⁶⁴, `a · b` cannot wrap around `r`, so it is an ordinary integer
+product and the proof shows real knowledge of its factors. Any circuit that means integer
+arithmetic needs such checks.
 
 ```mermaid
 flowchart LR
@@ -143,12 +150,12 @@ npm run dev                                # http://localhost:5173
 ## A deployed instance
 
 The fixture key (`contract/fixtures/vk.json`) is deployed on testnet as
-[`CB676PLWPOC6T7XVZY2YTOECQGJCTAOCW6H3Y6K6RKAHFPFA75RVKSUD`](https://stellar.expert/explorer/testnet/contract/CB676PLWPOC6T7XVZY2YTOECQGJCTAOCW6H3Y6K6RKAHFPFA75RVKSUD).
-Its proving key is not published, so new proofs need your own deployment, but the fixture
-proof verifies against it with no setup at all:
+[`CCIGYOTNDOOHKMK2F4OUEIDEAQQMAWLDM54URWBITPB677HFEMBOM3G2`](https://stellar.expert/explorer/testnet/contract/CCIGYOTNDOOHKMK2F4OUEIDEAQQMAWLDM54URWBITPB677HFEMBOM3G2),
+by following this README from step 1. Its proving key is not published, so new proofs need
+your own deployment, but the fixture proof verifies against it with no setup at all:
 
 ```sh
-stellar contract invoke --id CB676PLWPOC6T7XVZY2YTOECQGJCTAOCW6H3Y6K6RKAHFPFA75RVKSUD \
+stellar contract invoke --id CCIGYOTNDOOHKMK2F4OUEIDEAQQMAWLDM54URWBITPB677HFEMBOM3G2 \
   --source demo --network testnet --send=no -- verify \
   --proof "$(node -p 'JSON.stringify(require("./contract/fixtures/proof.json").proof)')" \
   --public_inputs '["33","42"]'
@@ -156,15 +163,11 @@ stellar contract invoke --id CB676PLWPOC6T7XVZY2YTOECQGJCTAOCW6H3Y6K6RKAHFPFA75R
 
 | Step | Transaction |
 |---|---|
-| Deploy with the key | [`4ad7b1f4…`](https://stellar.expert/explorer/testnet/tx/4ad7b1f4444e57b293201ecdb36a1eb9469f04a1fe3c82f969de65c0bb931278) |
-| `verify`, sent as a transaction | [`2f2f9a09…`](https://stellar.expert/explorer/testnet/tx/2f2f9a09e0f7e3dfce2e3f2b4ed7697dfc771dfd6d5559ede82e6875ca29161c) |
-| `record` from the Stellar CLI, `[33, 42]` | [`502fc40d…`](https://stellar.expert/explorer/testnet/tx/502fc40d27f75d5e65f73fd366b1df845f152663a815966b20c740b74145b056) |
-| `record` through `src/scval.mjs` and stellar-sdk, `[35, 9]` | [`55eef64e…`](https://stellar.expert/explorer/testnet/tx/55eef64e37729b1074a98d35dd45621bbbf8abeb3847eee9bcae5d1f4d5eb3d1) |
-
-Following this README from step 1 with fresh keys gave
-[`CAXZFT62…`](https://stellar.expert/explorer/testnet/contract/CAXZFT62EUC5R6G6RYP5NO3APBVMUMHGEEZN5OCWSCSAPLUTZIX6RLWQ)
-([deploy](https://stellar.expert/explorer/testnet/tx/156daec32777ed4f53051533b71ac2b42065f4e9f341173eba719b978b8dc511),
-[`record` of `[36, 7]`](https://stellar.expert/explorer/testnet/tx/426119ecff49359e418ecd2190758c8ffd27645017ace741c424c401dbdef5c7)).
+| Upload the WASM, then deploy with the key | [`28993abc…`](https://stellar.expert/explorer/testnet/tx/28993abc2cdc9bb24942dc720937f305d24fef0b1b031186a1cfef1aa2973bb8), [`b982a290…`](https://stellar.expert/explorer/testnet/tx/b982a2909287e640ba15376f8433578156ba36e3a097ea56670f50ae3a0ce521) |
+| `verify`, sent as a transaction | [`6c362c3f…`](https://stellar.expert/explorer/testnet/tx/6c362c3f3bfb38cadad6cc881caa73aead202c64012daf96732d432cc1307cc1) |
+| `record` from the Stellar CLI, `[33, 42]` | [`e928b118…`](https://stellar.expert/explorer/testnet/tx/e928b118b42129c02390e6242f9d8c41479d2d1cd2bc85a0b2d055d9e838faf1) |
+| `record` through `src/scval.mjs` and stellar-sdk, `[35, 9]` | [`bd61b942…`](https://stellar.expert/explorer/testnet/tx/bd61b942ac803105eb9aa9f63f473eecd753f4841aef58bec9812ca9ad95d9e3) |
+| `stellar contract extend` of the instance | [`f1d3a240…`](https://stellar.expert/explorer/testnet/tx/f1d3a24084324ed2d8bc63fa0f7cf30fe105a5a5f5f930487cfa7f59d3e22b59) |
 
 ## Encoding: where proofs usually break
 
@@ -178,7 +181,11 @@ big-endian:
 | G2 point (`B`, `beta`, `gamma`, `delta`) | 128 | `x.c1 ‖ x.c0 ‖ y.c1 ‖ y.c0`, imaginary part **first** |
 
 snarkjs JSON stores each G2 coordinate as `[c0, c1]`, real part first, so
-`src/encode.mjs` swaps them. Getting this wrong gives an `InvalidProof` with no other hint.
+`src/encode.mjs` swaps them. Getting this wrong gives an `InvalidProof` with no other hint,
+or, if the swapped bytes are not a point on the curve, a host error: the BN254 host
+functions trap on malformed points (a coordinate ≥ p, a point off the curve or outside the
+subgroup) instead of returning, so the contract never gets to return `InvalidProof`
+(`a_malformed_point_traps_instead_of_returning_invalid_proof`).
 
 Three checks matter in the contract:
 
@@ -201,8 +208,16 @@ Three checks matter in the contract:
 - `record` does not bind the proof to `sender`: someone who sees a pending transaction can
   submit the same proof first. A real application puts the caller (or a hash of it) in a
   public input that the circuit constrains.
-- A recorded statement lives for about 30 days of ledgers, then must be extended
-  (`extend_ttl`) or it expires, as all Soroban storage does.
+- Soroban storage expires. `record` extends its entry and the contract instance by about
+  30 days, but a contract used only through `verify` (a simulation, which changes nothing)
+  never does: its instance, which holds the key, is archived when its TTL runs out, and
+  calls fail until it is restored. Extend it yourself, or restore it once archived:
+
+  ```sh
+  stellar contract extend --id $CONTRACT --source demo --network testnet \
+    --ledgers-to-extend 535679 --durability persistent
+  stellar contract restore --id $CONTRACT --source demo --network testnet
+  ```
 - The setup in `scripts/setup.sh` is single-party, made for testnet. A production circuit
   needs a multi-party ceremony.
 

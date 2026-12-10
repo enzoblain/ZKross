@@ -20,8 +20,8 @@ mkdir -p build
 
 circom circuit/multiplier.circom --r1cs --wasm -o "$work"
 
-# 2^6 constraints are plenty for this circuit; bigger circuits need a bigger power.
-"$snarkjs" powersoftau new bn128 6 "$work/pot_0.ptau"
+# 2^8 constraints are plenty for this circuit (about 135); bigger circuits need a bigger power.
+"$snarkjs" powersoftau new bn128 8 "$work/pot_0.ptau"
 "$snarkjs" powersoftau contribute "$work/pot_0.ptau" "$work/pot_1.ptau" \
   --name="example" -e="$(openssl rand -hex 32)"
 "$snarkjs" powersoftau prepare phase2 "$work/pot_1.ptau" "$work/pot_final.ptau"

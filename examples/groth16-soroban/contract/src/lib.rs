@@ -111,7 +111,9 @@ impl Groth16Verifier {
     ///
     /// # Errors
     /// [`Error::MalformedInputs`], [`Error::InputNotInField`] or
-    /// [`Error::InvalidProof`].
+    /// [`Error::InvalidProof`]. Bytes that are not a valid curve point (or a
+    /// coordinate ≥ p) make the BN254 host functions trap instead, so the
+    /// caller sees a host error rather than `InvalidProof`.
     pub fn verify(env: Env, proof: Proof, public_inputs: Vec<U256>) -> Result<bool, Error> {
         verify_proof(&env, &load_vk(&env), &proof, &public_inputs)?;
         Ok(true)
