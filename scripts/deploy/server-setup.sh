@@ -124,7 +124,8 @@ unit zkross-bridge "bridge service (relayer + root poster)" service
 sudo systemctl daemon-reload
 sudo systemctl enable --now zkross-bridge >/dev/null
 if has ZKROSS_ATTESTER_KEY && has ZKROSS_GVK_PRIV && has STELLAR_ATTESTER_SECRET; then
-  unit zkross-refund-attester "refund attester" refund-attester
+  # Health on loopback only (docs/operations.md): curl http://127.0.0.1:8791/health
+  unit zkross-refund-attester "refund attester" refund-attester services/bridge "Environment=ZKROSS_ATTESTER_HEALTH_PORT=8791"
   sudo systemctl daemon-reload
   sudo systemctl enable --now zkross-refund-attester >/dev/null
 else
