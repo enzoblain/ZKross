@@ -1174,3 +1174,177 @@ fn bridge_calls_fit_soroban_limits_with_a_real_pairing_check() {
     assert!(out_cpu < 100_000_000 && in_cpu < 100_000_000, "within the 100M instruction limit");
     assert!(out_mem < 41_943_040 && in_mem < 41_943_040, "within the 40 MB memory limit");
 }
+
+// ========== Resource-cost report (task 2.5) ==========
+
+/// Prints one `COSTREPORT|...` line for the last invocation: the host's
+/// simulated CPU instructions, memory and ledger footprint. `scripts/security/
+/// resource-costs.sh` turns these lines into `docs/security/resource-costs.md`.
+fn cost_line(env: &Env, entrypoint: &str, verifier: &str, args_xdr_bytes: u32) {
+    let r = env.cost_estimate().resources();
+    std::println!(
+        "COSTREPORT|{entrypoint}|{verifier}|{}|{}|{}|{}|{}|{}|{}|{args_xdr_bytes}",
+        r.instructions,
+        r.mem_bytes,
+        r.memory_read_entries + r.disk_read_entries,
+        r.write_entries,
+        r.disk_read_bytes,
+        r.write_bytes,
+        r.contract_events_size_bytes,
+    );
+}
+
+/// Measures every state-changing entrypoint of the pool, one invocation each.
+/// `transact`, `bridge_out` and `bridge_in` run a real BN254 Groth16 pairing
+/// check over the real public-input count; the others have no verifier.
+/// Run with `--ignored --nocapture`; it asserts nothing about the numbers.
+#[test]
+#[ignore = "report generator: run through scripts/security/resource-costs.sh"]
+fn resource_cost_report() {
+    // Entrypoints without a verifier.
+    {
+        let env = test_env();
+        env.mock_all_auths();
+        env.ledger().set_timestamp(NOW);
+        env.ledger().set_network_id(env.crypto().sha256(&Bytes::from_slice(&env, TESTNET_PASSPHRASE)).to_array());
+        let (pool, token, admin, _) = deploy_pool(&env);
+        let out_v = env.register(StrictVerifier, ());
+        let in_v = env.register(StrictVerifier, ());
+        let poster = Address::generate(&env);
+        let attester = attester_key(7);
+        pool.init_bridge(&config(&env, &poster, &attester, &out_v, &in_v));
+        cost_line(&env, "init_bridge", "none", 0);
+        pool.post_remote_root(&remote_root(&env));
+        cost_line(&env, "post_remote_root", "none", 0);
+        StellarAssetClient::new(&env, &token).mint(&admin, &50_000_000);
+        pool.add_liquidity(&50_000_000);
+        cost_line(&env, "add_liquidity", "none", 0);
+    }
+    // finalize and refund settle a pending message (the signature check is the
+    // cost; the verifier only matters for the bridge_out that creates it).
+    for (name, status) in [("finalize", 2u32), ("refund", 1u32)] {
+        let c = ctx();
+        let msg = U256::from_u32(&c.env, 0xC);
+        let p = do_out(&c, 1, 2, &msg);
+        to_settle_time(&c, p.deadline_bucket);
+        let att = sign(&c, &c.attester, &c.pool, &msg, status);
+        if status == 2 {
+            c.pool.finalize(&msg, &att);
+        } else {
+            c.pool.refund(&msg, &att);
+        }
+        cost_line(&c.env, name, "none", 0);
+    }
+
+    // transact, bridge_out and bridge_in with a real Groth16 verification.
+    let env = test_env();
+    env.mock_all_auths();
+    env.ledger().set_timestamp(NOW);
+    env.ledger().set_network_id(env.crypto().sha256(&Bytes::from_slice(&env, TESTNET_PASSPHRASE)).to_array());
+    env.cost_estimate().budget().reset_unlimited();
+    let (pool, ..) = deploy_pool(&env);
+    let setup = setup_test_contracts(&env);
+    let token = env.register_stellar_asset_contract_v2(setup.admin.clone()).address();
+    // A second pool whose transact verifier is a TestVerifier; its vk is
+    // replaced once the proof's public inputs are known (they depend on the
+    // pool address through the external-data hash).
+    let tv_dummy = groth16_fixture_for(&env, &[ArkFr::from(1u64)]).0;
+    let transact_v = env.register(TestVerifier, (tv_dummy,));
+    let tpool_id = env.register(
+        PoolGvkContract,
+        (
+            setup.admin.clone(),
+            token.clone(),
+            transact_v.clone(),
+            setup.asp_membership_address.clone(),
+            setup.asp_non_membership_address.clone(),
+            wasm_hash(&setup.asp_membership_address),
+            wasm_hash(&setup.asp_non_membership_address),
+            U256::from_u128(&env, 1_000_000_000),
+            10u32,
+            0u32,
+            String::from_str(&env, KDF_DOMAIN),
+            mk_point(&env, 1, 2),
+            TRACEABLE,
+        ),
+    );
+    let tpool = PoolGvkContractClient::new(&env, &tpool_id);
+    let ext = ExtData {
+        recipient: Address::generate(&env),
+        ext_amount: I256::from_i32(&env, 0),
+        encrypted_output0: Bytes::new(&env),
+        encrypted_output1: Bytes::new(&env),
+    };
+    let tp = Proof {
+        proof: mk_mock_groth16_proof(&env),
+        root: tpool.get_root(),
+        input_nullifiers: soroban_sdk::vec![&env, U256::from_u32(&env, 0x99), U256::from_u32(&env, 0x9A)],
+        output_commitment0: U256::from_u32(&env, 0x31),
+        output_commitment1: U256::from_u32(&env, 0x32),
+        public_amount: U256::from_u32(&env, 0),
+        ext_data_hash: tpool.hash_ext_data(&ext),
+        asp_membership_root: U256::from_u32(&env, 0),
+        asp_non_membership_root: U256::from_u32(&env, 0),
+        output_gvk_ciphertexts: cts(&env, 2, 300),
+        input_gvk_ciphertexts: cts(&env, 2, 400),
+    };
+    let mut ti = Vec::new(&env);
+    let mut all = tp.input_gvk_ciphertexts.clone();
+    all.append(&tp.output_gvk_ciphertexts);
+    field_major(&env, &mut ti, &all);
+    let eh = bytes_u256(&env, &tp.ext_data_hash);
+    for x in [U256::from_u32(&env, 1), U256::from_u32(&env, 2), eh.clone(), tp.root.clone(), tp.public_amount.clone(), eh] {
+        ti.push_back(f(&env, &x));
+    }
+    for n in tp.input_nullifiers.iter() {
+        ti.push_back(f(&env, &n));
+    }
+    ti.push_back(f(&env, &tp.output_commitment0));
+    ti.push_back(f(&env, &tp.output_commitment1));
+    let (vk_t, proof_t) = groth16_fixture_for(&env, &to_ark(&env, &ti));
+    env.as_contract(&transact_v, || env.storage().instance().set(&soroban_sdk::symbol_short!("vk"), &vk_t));
+    let tp = Proof { proof: proof_t, ..tp };
+
+    let ext_o = out_ext(&env);
+    let mut po = BridgeOutProof {
+        proof: mk_mock_groth16_proof(&env),
+        root: pool.get_root(),
+        input_nullifiers: soroban_sdk::vec![&env, U256::from_u32(&env, 1), U256::from_u32(&env, 2)],
+        change_commitment0: U256::from_u32(&env, 0x11),
+        change_commitment1: U256::from_u32(&env, 0x12),
+        bridge_message: U256::from_u32(&env, 0xC),
+        refund_commitment: U256::from_u32(&env, 0x13),
+        deadline_bucket: hour(&env) + 24,
+        ext_data_hash: pool.hash_bridge_out_ext_data(&ext_o),
+        ciphertexts: cts(&env, 6, 100),
+    };
+    let (vk_o, proof_o) = groth16_fixture_for(&env, &to_ark(&env, &out_inputs(&env, &po, &out_pub(&env))));
+    po.proof = proof_o;
+    let ext_i = in_ext(&env);
+    let mut pi = BridgeInProof {
+        proof: mk_mock_groth16_proof(&env),
+        remote_root: remote_root(&env),
+        claim_nullifier: U256::from_u32(&env, 0xCA),
+        output_commitment0: U256::from_u32(&env, 0x21),
+        output_commitment1: U256::from_u32(&env, 0x22),
+        deadline_bucket: hour(&env) + 24,
+        ext_data_hash: pool.hash_bridge_in_ext_data(&ext_i),
+        ciphertexts: cts(&env, 2, 200),
+    };
+    let (vk_i, proof_i) = groth16_fixture_for(&env, &to_ark(&env, &in_inputs(&env, &pi, &in_pub(&env))));
+    pi.proof = proof_i;
+    let out_v = env.register(TestVerifier, (vk_o,));
+    let in_v = env.register(TestVerifier, (vk_i,));
+    pool.init_bridge(&config(&env, &Address::generate(&env), &attester_key(7), &out_v, &in_v));
+    pool.post_remote_root(&remote_root(&env));
+
+    let sz_t = (&tp).to_xdr(&env).len() + (&ext).to_xdr(&env).len();
+    let sz_o = (&po).to_xdr(&env).len() + (&ext_o).to_xdr(&env).len();
+    let sz_i = (&pi).to_xdr(&env).len() + (&ext_i).to_xdr(&env).len();
+    tpool.transact(&tp, &ext, &Address::generate(&env));
+    cost_line(&env, "transact", "groth16", sz_t);
+    pool.bridge_out(&po, &ext_o, &Address::generate(&env));
+    cost_line(&env, "bridge_out", "groth16", sz_o);
+    pool.bridge_in(&pi, &ext_i, &Address::generate(&env));
+    cost_line(&env, "bridge_in", "groth16", sz_i);
+}
