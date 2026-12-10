@@ -421,7 +421,15 @@ npm run test:stellar                                  # Stellar pool and bridge,
 cd spp && cargo test -p circuits --release prove_bridge  # bridge circuits with real proofs
 cd services/bridge && npm test                        # relayer (needs the .env keys)
 npm run test:indexer                                  # indexer: ingestion on recorded ledgers, pages and logs; trees and API against recorded Sepolia roots
+node scripts/circuits/mutate.mjs                      # bridge circuits: each constraint removed must make its test fail
 ```
+
+The mutation check needs Circom 2.2.3 and the SPP tree with circomlib under
+`$ZKROSS_BUILD/spp` (`scripts/build/sync-spp.sh` and a circuit build set it up);
+CI runs it on every change to `spp/circuits/` or `scripts/circuits/` and checks
+that the committed `scripts/circuits/mutation-report.md` is the one it writes.
+The threat model (`docs/security/threat-model.md`, section 8) lists the
+mutations and their tests.
 
 The adversarial Stellar tests (`spp/contracts/pool-gvk/src/test_adversarial.rs`)
 are the cases of the threat model's test plan
