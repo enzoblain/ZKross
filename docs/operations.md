@@ -1,7 +1,47 @@
-# Operations: health routes and uptime checks
+# Operations: services, health routes and uptime checks
 
-How the operator knows the public beta's services are alive (roadmap task 3.2).
-Deployment itself is in [`deployment.md`](deployment.md).
+What each service does and how it is configured, and how the operator knows
+the public beta's services are alive (roadmap task 3.2). Deployment itself is
+in [`deployment.md`](deployment.md).
+
+## Services
+
+All settings are environment variables, listed in `.env.example`.
+
+- **Relayer** (`POST /relay`, `GET /status/:hash`, `GET /health`). Relays only
+  withdrawals, private transfers, bridge outs and claims to the two ZKross
+  pools, never deposits. Simulates first, caps gas and fees, rate-limits per
+  IP and answers only the site's origins. Fee: 0 on testnet. Settings:
+  `ZKROSS_RELAYER_PORT`, `ZKROSS_RELAYER_HOST`, `ZKROSS_RELAYER_ORIGINS`,
+  `ZKROSS_RELAYER_MAX_GAS`, `ZKROSS_RELAYER_MAX_FEE`, `ZKROSS_RELAYER_RATE`,
+  `ZKROSS_RELAYER_TRUST_PROXY` (behind a proxy, rate-limit by the last
+  `X-Forwarded-For` address, the one the proxy added).
+- **Pool reads.** The services read the Stellar pool by simulating as the
+  CLI identity `zkross-reader` (`ZKROSS_STELLAR_READER_IDENTITY`), an account
+  with no pool role created by `create-accounts.sh`, never as the pool admin.
+  On a server whose `.env` has no `STELLAR_READER_SECRET`, `server-setup.sh`
+  uses the root poster's key for it (harmless for simulations, but then the
+  reader does have a role). Empty variables in `.env` count as unset.
+- **Root poster.** Copies each outbox root to the other chain, reading Sepolia
+  at the block `ZKROSS_ETH_ROOT_BLOCK` names: `finalized` (default, about 15
+  minutes, can't be reorged away), `safe` (about 7 to 12 minutes) or a number
+  of blocks below the head such as `3` (about a minute, testnet only: a reorg
+  past it would let a claim spend liquidity for a vanished bridge out). No
+  claim can happen while it is stopped. Before posting, it checks the root
+  against the outbox the indexer (`ZKROSS_INDEXER_URL`, default
+  `http://127.0.0.1:8790`) rebuilt from the pool's events, and posts nothing
+  while the indexer disagrees or reports a root-check mismatch.
+- **Refund attester** (`npm run refund-attester` in `services/bridge`).
+  Settles messages that were not claimed, one hour after their deadline. It
+  lists unsettled bridge outs from the indexer, confirms each is pending on
+  its pool, reads Sepolia claims at the finalized block, and pays Sepolia
+  settlements from its own key (`SEPOLIA_ATTESTER_KEY`). A message that fails
+  is logged and retried next round.
+- **Settlement audit.** `npm run audit-settlements` in `services/bridge`, run
+  by the holder of the Global View Key (`ZKROSS_GVK_PRIV`): flags every
+  refunded message whose claim nullifier was spent on the other chain, and
+  exits 1 if there is one.
+- **Indexer** (`npm run indexer`): see [`indexer.md`](indexer.md).
 
 ## Health routes
 
