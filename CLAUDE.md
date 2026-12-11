@@ -2,7 +2,7 @@
 
 A private USDC bridge between Stellar and Ethereum, auditable through a Global View Key, built on Nethermind's Stellar Private Payments (SPP). **Testnet only.**
 
-A long-lived project, by one developer with Claude Code, started at HackMeridian 2026. Current work: the Stellar Instawards sprint (December 1 to 30, 2026); its deliverables are the roadmap.
+A long-lived project, by one developer with Claude Code, started at HackMeridian 2026. Current work: the Stellar Instawards sprint, which ends 2026-12-30; its deliverables are the roadmap.
 
 ## Project context
 
@@ -58,12 +58,6 @@ Everything in the repo is in **English**: code, comments, commits, docs, PRs. Ta
 ### Process level
 
 **light**: one task branch and one PR per roadmap task (a task too big for one session is split into tasks sharing its branch; the last opens the PR). A separate review is required for PRs touching secrets, the relayer, transactions, circuits or smart contracts, or over about 300 lines, and always for a feature → `main` PR. Review comments do not block the merge; blocking findings must be fixed.
-
-### Crunch mode
-
-Crunch starts **2026-12-27 00:00 Europe/Paris**, merge freeze **2026-12-30 18:00**, sprint ends **2026-12-30 23:59**. Check `date` at the start of every session.
-- **Crunch:** no new features or refactoring; only beta-breaking fixes, deliverables, evidence and docs, on small `hotfix/<topic>` PRs. Non-blocking comments get "Deferred until after the sprint".
-- **Freeze:** nothing is merged unless the user asks for that specific change.
 
 ### Always
 

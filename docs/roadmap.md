@@ -4,7 +4,7 @@ The task breakdown of ZKross for the Stellar Instawards sprint (December 1 to 30
 
 Last updated: 2026-12-11.
 
-Crunch mode starts 2026-12-27; merge freeze 2026-12-30 18:00 Europe/Paris (see `CLAUDE.md`). Anything not done by the crunch is cut or reduced. Deliverable 3 is optional in the statement of work: cut it before cutting M1 or M2.
+The sprint ends 2026-12-30. Deliverable 3 is optional in the statement of work: cut it before cutting M1 or M2.
 
 States: ⬜ to do, 🔄 in progress, ✅ done, ✂️ cut.
 
