@@ -82,7 +82,7 @@ export const prover = {
     json<{ notes: DecryptedNote[] }>('decrypt', JSON.stringify({ d_priv: dPriv, ciphertexts })),
   /** The X25519 note-delivery key pair of an identity, from its wallet's key signature. */
   encryptionKey: (signature: Hex) => json<{ sk: Hex; pk: Hex }>('encryptionKey', signature),
-  /** X25519-XSalsa20-Poly1305 to `pk`, as SPP's note delivery (SPEC.md A, B10). */
+  /** X25519-XSalsa20-Poly1305 to `pk`, as SPP's note delivery (docs/spec.md A, B10). */
   encryptTo: async (pk: Hex, plaintext: Hex) => (await json<{ ciphertext: Hex }>('encryptTo', pk, plaintext)).ciphertext,
   /** The plaintext, or null when `data` is not addressed to `sk`. */
   decryptFrom: async (sk: Hex, data: Hex) => (await json<{ plaintext: Hex | null }>('decryptFrom', sk, data)).plaintext,

@@ -1,4 +1,4 @@
-// Note delivery (SPEC.md A "Note delivery", B10): every note a transaction
+// Note delivery (docs/spec.md A "Note delivery", B10): every note a transaction
 // creates is also published on-chain, encrypted to its owner's X25519 key
 // (derived from the identity wallet's signature, keys.ts), in the pools'
 // encryptedOutput / encryptedRefund / encryptedBridgeMessage fields. Those

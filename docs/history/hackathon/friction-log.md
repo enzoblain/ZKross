@@ -1,5 +1,7 @@
 # HackMeridian 2026 — ZKross friction log
 
+> **Historical document.** Written during the HackMeridian 2026 hackathon (October 2026) and kept as it was. Paths and file names are those of that time: `SPEC.md` is now [`docs/spec.md`](../../spec.md), `VERSIONS.md` is [`docs/versions.md`](../../versions.md), and `deployments.json` is still at the repository root. The current plan is [`docs/roadmap.md`](../../roadmap.md).
+
 ## Evidence and scope
 
 This log is based on the repository on `main`, its commit history, and the available project conversations. The time costs below are **retrospective estimates**, not stopwatch measurements. They are approximate and sometimes overlap because several parts were debugged together during the hackathon.

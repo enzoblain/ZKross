@@ -60,7 +60,7 @@ export const indexerUrl = (
   (import.meta.env.VITE_INDEXER_URL as string | undefined)?.trim() || (import.meta.env.DEV ? 'http://127.0.0.1:8790' : 'off')
 ).replace(/\/$/, '')
 
-/** SPEC.md B1, B2, B5, B6. */
+/** docs/spec.md B1, B2, B5, B6. */
 export const protocol = {
   assetId: 1n,
   levels: 20,

@@ -1,4 +1,4 @@
-// Contract arguments from a proof's public signals (SPEC.md A, B8), ported
+// Contract arguments from a proof's public signals (docs/spec.md A, B8), ported
 // from services/bridge/src/lib/{eth,stellar}.ts. Ciphertexts are
 // field-major: all R.x, all R.y, all c1, all c2, all c3.
 import type { Hex, Proved } from './types'

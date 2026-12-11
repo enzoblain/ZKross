@@ -56,7 +56,7 @@ const POLICY_GLOBAL_VIEW_KEY_CIRCUITS: &[&str] = &[
 const KEY_OWNERSHIP_CIRCUIT: &str = "keyOwnership";
 
 /// ZKross bridge circuits (circuits/src/bridge_*.circom, templates in
-/// circuits/src/zkross; SPEC.md B8).
+/// circuits/src/zkross; docs/spec.md B8).
 const ZKROSS_BRIDGE_CIRCUITS: &[&str] = &["bridge_out", "bridge_in"];
 
 fn circuit_needs_groth16_keys(name: &str, groth16_key_circuits: &[String]) -> bool {

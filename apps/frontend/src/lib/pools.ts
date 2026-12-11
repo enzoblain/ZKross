@@ -1,5 +1,5 @@
 // One interface over both pools, so the transfer flow is written once.
-// External data carries the notes encrypted to their owner (SPEC.md B10,
+// External data carries the notes encrypted to their owner (docs/spec.md B10,
 // note-delivery.ts); the same bytes go into the hash a proof is bound to and
 // into the transaction.
 import type { Address } from 'viem'

@@ -73,7 +73,7 @@ export function prove(built: Built): Proved {
 
 export type Ct = { r: { x: Hex; y: Hex }; c1: Hex; c2: Hex; c3: Hex };
 
-/** Ciphertext `i` of `n` from field-major public signals (SPEC.md A, B8). */
+/** Ciphertext `i` of `n` from field-major public signals (docs/spec.md A, B8). */
 export function ciphertext(s: Hex[], i: number, n: number): Ct {
   return { r: { x: s[2 * i], y: s[2 * i + 1] }, c1: s[2 * n + i], c2: s[3 * n + i], c3: s[4 * n + i] };
 }

@@ -1,4 +1,4 @@
-// Refund attester (SPEC.md B12): after each pending message's deadline plus
+// Refund attester (docs/spec.md B12): after each pending message's deadline plus
 // the one-hour grace, decrypts the message's GVK ciphertext with the admin
 // key, derives its claim nullifier, checks whether the other chain spent it,
 // signs "claimed" (0x02, finalize) or "not claimed" (0x01, refund), and

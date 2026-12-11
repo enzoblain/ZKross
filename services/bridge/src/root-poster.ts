@@ -1,6 +1,7 @@
-// Root poster (PLAN.md Phase 5, SPEC.md B6): copies each chain's outbox root
-// to the other chain. Stellar ledgers are final when closed. Ethereum roots
-// are read at the block ZKROSS_ETH_ROOT_BLOCK names:
+// Root poster (docs/history/hackathon/plan.md Phase 5, docs/spec.md B6):
+// copies each chain's outbox root to the other chain. Stellar ledgers are
+// final when closed. Ethereum roots are read at the block ZKROSS_ETH_ROOT_BLOCK
+// names:
 //   finalized (default)  ~15 min after a bridge out; can't be reorged away
 //   safe                 ~7-12 min; a reorg past it is very unlikely
 //   <n>                  n blocks below the head, e.g. 3 (~1 min); testnet only
