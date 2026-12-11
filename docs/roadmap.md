@@ -22,6 +22,7 @@ States: ⬜ to do, 🔄 in progress, ✅ done, ✂️ cut.
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
 | 0.1 | Agent rules, hooks, CI with secret scan, roadmap | repo | — | `chore/repo-setup` | `CLAUDE.md`, `docs/agents/`, `.githooks/`, `.github/workflows/ci.yml`, `.gitleaks.toml`, `.gitleaksignore`, `docs/roadmap.md` | PR merged with `ci` green (#1) | ✅ |
+| 0.2 | Align the repository with the owner's project conventions: hackathon files moved to `docs/`, dead scaffolds removed, README, `CLAUDE.md`, `.editorconfig`, `scripts/ci.sh` | repo | 0.1 | `chore/repo-project-setup` | `README.md`, `CLAUDE.md`, `docs/`, `scripts/ci.sh`, `.editorconfig`, `package.json` | PR merged with `ci` green | ✅ |
 
 ## M1 — Persistent indexer (`feature/indexer`)
 
