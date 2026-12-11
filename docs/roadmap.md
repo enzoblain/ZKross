@@ -83,6 +83,7 @@ The project outlived the hackathon: each part of the repository is brought to th
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
 | C.2 | Code-quality pass on the bridge services and the indexer: comments, dead code, duplicated logic, tests, a typecheck for `services/bridge` | services | — | `refactor/cleanup-services` | `services/bridge/`, `services/indexer/` | Both services typecheck and pass their tests; no behavior change | ✅ |
+| C.3 | Code-quality pass on the web app: comments, dead code, duplicated logic, stale copy, tests, README | apps | — | `refactor/cleanup-frontend` | `apps/frontend/` | Lint, typecheck, tests and build pass; no behavior change beyond the fixes listed in the PR | ✅ |
 
 ## Later
 - Threshold auditor key and key rotation (idea 7).
