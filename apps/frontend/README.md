@@ -65,6 +65,6 @@ Timing, distinctive amounts, reused withdrawal addresses, and the current destin
 
 ## Local record warning
 
-Encrypted note delivery from `SPEC.md` B10 is not complete. Note blindings and claim secrets are currently stored in browser local storage without the spending key. Clearing site data can make unspent notes unavailable to the user, so the Activity page provides an explicit backup export.
+Encrypted note delivery from `docs/spec.md` B10 is not complete. Note blindings and claim secrets are currently stored in browser local storage without the spending key. Clearing site data can make unspent notes unavailable to the user, so the Activity page provides an explicit backup export.
 
 Brand assets are local SVG files sourced from the official Ethereum and Stellar properties. Zkross is independent software and is not affiliated with, sponsored by, or endorsed by the Stellar Development Foundation.

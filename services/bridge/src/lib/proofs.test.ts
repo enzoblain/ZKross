@@ -20,7 +20,7 @@ test("transact proofs read root, amount, hash, nullifiers, commitments and ciphe
   const e = eth.transactProof(p);
   assert.deepEqual([e.root, e.publicAmount, BigInt(e.extDataHash)], [at(23), at(24), at(25)]);
   assert.deepEqual([...e.inputNullifiers, e.outputCommitment0, e.outputCommitment1], [at(26), at(27), at(28), at(29)]);
-  // Field-major ciphertexts: R.x and R.y pairs first, then each c column (SPEC.md B8).
+  // Field-major ciphertexts: R.x and R.y pairs first, then each c column (docs/spec.md B8).
   assert.deepEqual(e.inputGvkCiphertexts[1], { r: { x: at(2), y: at(3) }, c1: at(9), c2: at(13), c3: at(17) });
   assert.deepEqual(e.outputGvkCiphertexts[0], { r: { x: at(4), y: at(5) }, c1: at(10), c2: at(14), c3: at(18) });
   assert.deepEqual(e.proof, [1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n]);

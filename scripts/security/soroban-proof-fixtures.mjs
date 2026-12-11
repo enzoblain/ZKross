@@ -32,7 +32,7 @@ const prover = join(build, 'prover-target/release/zkross-prover');
 const work = mkdtempSync(join(tmpdir(), 'zkross-fixtures-'));
 const out = join(spp, 'contracts/pool-gvk/src/test_adversarial_fixtures.rs');
 
-// SPEC.md B2.
+// docs/spec.md B2.
 const STELLAR_TESTNET = '33353711811639397682';
 const SEPOLIA = '11155111';
 

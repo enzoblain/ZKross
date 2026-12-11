@@ -3,7 +3,7 @@
 // hold note blindings and claim secrets but no spending key (keys.ts derives
 // it from the wallet), so they alone cannot spend or claim anything.
 // This is a cache: every note is also published on-chain encrypted to its
-// owner (SPEC.md B10, note-delivery.ts), and recovery.ts rebuilds these
+// owner (docs/spec.md B10, note-delivery.ts), and recovery.ts rebuilds these
 // records from the chain after site data is cleared.
 import type { NetworkId } from './networks'
 import type { Hex } from './zk/types'

@@ -192,11 +192,11 @@ fn main() {
     if let Some(spec_out) = std::env::args().nth(2) {
         let spec = spec_vectors(&env, &r);
         std::fs::write(&spec_out, serde_json::to_string_pretty(&spec).unwrap()).unwrap();
-        println!("ok: SPEC.md vectors -> {spec_out}");
+        println!("ok: docs/spec.md vectors -> {spec_out}");
     }
 }
 
-// ========== SPEC.md Part B vectors ==========
+// ========== docs/spec.md Part B vectors ==========
 
 fn p2(a: &BigUint, b: &BigUint, tag: u64) -> BigUint {
     fr_big(&t3::permutation(&[fr(a), fr(b), Fr::from(tag)])[0])
@@ -211,7 +211,7 @@ const TAG_PUBKEY: u64 = 0x03;
 const TAG_BRIDGE: u64 = 0x07;
 const TAG_CLAIM: u64 = 0x08;
 
-/// SPEC.md B2: 2^64 + the first 8 bytes of sha256(passphrase), big-endian.
+/// docs/spec.md B2: 2^64 + the first 8 bytes of sha256(passphrase), big-endian.
 fn stellar_chain_id(passphrase: &str) -> BigUint {
     use sha2::{Digest, Sha256};
     let h = Sha256::digest(passphrase.as_bytes());
@@ -230,7 +230,7 @@ fn be32(v: &BigUint) -> [u8; 32] {
     out
 }
 
-/// SPEC.md B12, signed with the throwaway test key 1.
+/// docs/spec.md B12, signed with the throwaway test key 1.
 fn attestation(src_chain: &BigUint, pool_id: [u8; 32], c: &BigUint, status: u8) -> Value {
     use k256::ecdsa::SigningKey;
     let mut msg = Vec::new();
@@ -324,7 +324,7 @@ fn spec_vectors(env: &Env, r: &BigUint) -> Value {
     ];
 
     json!({
-        "source": "SPEC.md Part B, computed with SPP's taceo_poseidon2 and SPP's pool-core tree in the Soroban host",
+        "source": "docs/spec.md Part B, computed with SPP's taceo_poseidon2 and SPP's pool-core tree in the Soroban host",
         "tags": { "bridge": TAG_BRIDGE, "claim": TAG_CLAIM },
         "chain_ids": { "stellar_testnet": stellar.to_str_radix(10), "sepolia": sepolia.to_str_radix(10) },
         "asset_id_usdc": 1,

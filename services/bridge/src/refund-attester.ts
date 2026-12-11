@@ -1,4 +1,4 @@
-// Refund attester (SPEC.md B12): after each pending message's deadline plus
+// Refund attester (docs/spec.md B12): after each pending message's deadline plus
 // the one-hour grace, decrypts the message's GVK ciphertext with the admin
 // key, derives its claim nullifier, checks whether the other chain spent it,
 // signs "claimed" (0x02, finalize) or "not claimed" (0x01, refund), and
@@ -28,15 +28,15 @@ const S = deployments.stellarTestnet.zkross;
 const E = deployments.sepolia.zkross;
 const pub = createPublicClient({ chain: sepolia, transport: http(SEPOLIA_RPC) });
 
-/** Seconds after a message's deadline before it may be settled (SPEC.md B5). */
+/** Seconds after a message's deadline before it may be settled (docs/spec.md B5). */
 export const GRACE = 3600n;
-/** Seconds per deadline bucket: a bucket is an hour number (SPEC.md B5). */
+/** Seconds per deadline bucket: a bucket is an hour number (docs/spec.md B5). */
 const BUCKET = 3600n;
 /** `PendingMessage.status` of a message neither finalized nor refunded. */
 const PENDING = 1;
-/** The status byte an attestation signs (SPEC.md B12). */
+/** The status byte an attestation signs (docs/spec.md B12). */
 const ATTESTED = { notClaimed: 1, claimed: 2 } as const;
-/** SPEC.md B2: USDC is asset 1 on both pools. */
+/** docs/spec.md B2: USDC is asset 1 on both pools. */
 const USDC_ASSET_ID = "1";
 
 export type Chain = "stellar" | "sepolia";

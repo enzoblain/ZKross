@@ -1,5 +1,7 @@
 # Private Stellar ↔ Ethereum ZK Bridge: Build Plan
 
+> **Historical document.** Written during the HackMeridian 2026 hackathon (October 2026) and kept as it was. Paths and file names are those of that time: `SPEC.md` is now [`docs/spec.md`](../../spec.md), `VERSIONS.md` is [`docs/versions.md`](../../versions.md), and `deployments.json` is still at the repository root. The current plan is [`docs/roadmap.md`](../../roadmap.md).
+
 Exported from the shared build plan doc on 25 October 2026: https://claude.ai/artifact/HbJsqp5BKsfY5ZDXPQtBMT (the architecture diagram is only in the doc and PDF).
 
 ## Overview

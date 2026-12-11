@@ -7,7 +7,7 @@ import {PolicyTx22GvkTVerifier} from "../src/verifiers/PolicyTx22GvkTVerifier.so
 /// Phase 0 smoke test: a real SPP proof verifies on the EVM.
 ///
 /// The fixture is one deposit proved on SPP's `policy_tx_2_2_gvk_T` circuit
-/// with SPP's committed testnet proving key (SPP commit in VERSIONS.md), and
+/// with SPP's committed testnet proving key (SPP commit in docs/versions.md), and
 /// the verifier was rendered by snarkjs from the matching committed
 /// `policy_tx_2_2_gvk_T_vk.json`. `public.json` lists the 30 public inputs in
 /// the order SPP's `pool-gvk` `verify_proof` builds them.

@@ -1,7 +1,7 @@
 //! zkross-prover: circuit inputs and Groth16 proofs for ZKross.
 //!
 //! Every hash here is SPP's Poseidon2 (taceo_poseidon2, as SPP's SDK and
-//! circuits use) in SPP's style, and every format follows SPEC.md. Proofs come
+//! circuits use) in SPP's style, and every format follows docs/spec.md. Proofs come
 //! from SPP's own witness calculator and Groth16 prover. Field elements are
 //! read as `0x` hex or decimal and written as 32-byte big-endian `0x` hex.
 //!
@@ -66,14 +66,14 @@ fn nullifier(sk: Fr, cm: Fr, path_indices: Fr) -> Fr {
     p3(cm, path_indices, sig, 0x02)
 }
 
-/// SPEC.md B3.
+/// docs/spec.md B3.
 fn bridge_message(amount: Fr, asset: Fr, src: Fr, dst: Fr, pk: Fr, secret: Fr, deadline: Fr) -> Fr {
     let h1 = p3(amount, asset, src, 0x07);
     let h2 = p3(h1, dst, pk, 0x07);
     p3(h2, secret, deadline, 0x07)
 }
 
-/// SPEC.md B4.
+/// docs/spec.md B4.
 fn claim_nullifier(secret: Fr) -> Fr {
     p2(secret, Fr::from(0u64), 0x08)
 }
@@ -377,7 +377,7 @@ pub fn build_bridge_in(req: &str) -> Result<Value> {
 }
 
 /// Proves `inputs` and returns SPP's 256-byte proof (the same bytes are the
-/// EVM verifier's calldata words, SPEC.md A) and the public signals.
+/// EVM verifier's calldata words, docs/spec.md A) and the public signals.
 /// `req` is a `build-*` result (its `inputs` are proved) or bare inputs.
 pub fn prove(req: &str, pk: &[u8], graph: &[u8], r1cs: &[u8]) -> Result<Value> {
     let req: Value = serde_json::from_str(req).context("parse inputs")?;
@@ -462,7 +462,7 @@ pub fn commitment_of(amount: &str, pk: &str, blinding: &str) -> Result<Value> {
     Ok(json!({ "commitment": hex(&commitment(fe(amount)?, fe(pk)?, fe(blinding)?)) }))
 }
 
-/// `C` and its claim nullifier (SPEC.md B3, B4).
+/// `C` and its claim nullifier (docs/spec.md B3, B4).
 pub fn bridge_message_of(req: &str) -> Result<Value> {
     #[derive(Deserialize)]
     struct M {
@@ -488,7 +488,7 @@ pub fn bridge_message_of(req: &str) -> Result<Value> {
     Ok(json!({ "bridge_message": hex(&c), "claim_nullifier": hex(&claim_nullifier(secret)) }))
 }
 
-// ========== Note delivery (SPEC.md A "Note delivery", B10) ==========
+// ========== Note delivery (docs/spec.md A "Note delivery", B10) ==========
 //
 // X25519-XSalsa20-Poly1305 exactly as SPP's sdk (zk/encryption.rs):
 // `ephemeral_pk (32) ‖ nonce (24) ‖ ciphertext ‖ tag (16)`, the cipher keyed
