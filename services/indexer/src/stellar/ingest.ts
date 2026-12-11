@@ -3,24 +3,21 @@
 // RPC window and from RPC after, and writes each batch with its cursor in one
 // transaction. It never skips: when no source can serve the next ledger it
 // retries with backoff.
+import { mapConcurrent } from '../concurrency.ts'
 import type { Store, TxRow } from '../db.ts'
 import { canonicalize } from '../events.ts'
-import { runLoop } from '../run-loop.ts'
+import { runLoop, type LoopStatus } from '../run-loop.ts'
 import type { DataLakeSource } from './datalake-source.ts'
 import type { RpcSource } from './rpc-source.ts'
 
-export type IngesterStatus = {
+export type StellarIngesterStatus = LoopStatus & {
+  /** The source of the latest batch, or null before the first one. */
   source: 'data-lake' | 'rpc' | null
-  /** Next ledger to read. */
-  next: number
   /** Latest ledger the sources reported. */
   head: number
-  stalled: boolean
-  lastError: string | null
-  lastRunAt: number | null
 }
 
-export type IngesterOptions = {
+export type StellarIngesterOptions = {
   store: Store
   rpc: RpcSource
   lake: DataLakeSource
@@ -36,11 +33,11 @@ export type IngesterOptions = {
 const CHAIN = 'stellar'
 
 export class StellarIngester {
-  readonly status: IngesterStatus = { source: null, next: 0, head: 0, stalled: false, lastError: null, lastRunAt: null }
+  readonly status: StellarIngesterStatus = { source: null, next: 0, head: 0, stalled: false, lastError: null, lastRunAt: null }
   private lakeChecked = false
   private readonly unknownLogged = new Set<string>()
 
-  constructor(private readonly o: IngesterOptions) {}
+  constructor(private readonly o: StellarIngesterOptions) {}
 
   /**
    * Reads and stores one batch.
@@ -79,7 +76,7 @@ export class StellarIngester {
         this.o.log?.(`stellar: unknown event kind "${e.name}" stored with its raw payload (first seen in ledger ${e.ledger})`)
       }
     }
-    const txs = await this.transactionRows(batch.events, this.storedHashes(batch.events.map((e) => e.txHash)))
+    const txs = await this.transactionRows(batch.events)
     store.applyBatch(CHAIN, events, txs, batch.cursor)
 
     this.status.next = batch.cursor.next
@@ -89,34 +86,18 @@ export class StellarIngester {
     return moved
   }
 
-  /** Which of these transaction hashes are already stored. */
-  private storedHashes(hashes: string[]): Set<string> {
-    const found = new Set<string>()
-    const unique = [...new Set(hashes)]
-    for (let i = 0; i < unique.length; i += 500) {
-      const chunk = unique.slice(i, i + 500)
-      const rows = this.o.store.db
-        .prepare(`SELECT hash FROM transactions WHERE chain = ? AND hash IN (${chunk.map(() => '?').join(',')})`)
-        .all(CHAIN, ...chunk) as { hash: string }[]
-      for (const r of rows) found.add(r.hash)
-    }
-    return found
-  }
-
   /** Details of each new transaction, fetched once and stored with the batch. */
-  private async transactionRows(events: { txHash: string; ledger: number; txIndex: number; time: number }[], known: Set<string>) {
+  private async transactionRows(events: { txHash: string; ledger: number; txIndex: number; time: number }[]): Promise<TxRow[]> {
+    const known = this.o.store.knownTxHashes(CHAIN, events.map((e) => e.txHash))
     const fresh = new Map<string, (typeof events)[number]>()
     for (const e of events) if (!known.has(e.txHash) && !fresh.has(e.txHash)) fresh.set(e.txHash, e)
-    const rows: TxRow[] = []
-    const queue = [...fresh.values()]
-    const worker = async () => {
-      for (let e = queue.shift(); e; e = queue.shift()) {
-        const details = await this.o.details(e.txHash)
-        rows.push({ hash: e.txHash, ledger: e.ledger, position: e.txIndex, time: e.time, ...details })
-      }
-    }
-    await Promise.all(Array.from({ length: Math.min(8, queue.length) }, worker))
-    return rows
+    return mapConcurrent([...fresh.values()], 8, async (e) => ({
+      hash: e.txHash,
+      ledger: e.ledger,
+      position: e.txIndex,
+      time: e.time,
+      ...(await this.o.details(e.txHash)),
+    }))
   }
 
   /** Runs until `signal` aborts: catch up, run `afterCatchUp` (the root check), then poll; retry failures with backoff (1 s doubling to 60 s). */

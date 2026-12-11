@@ -7,13 +7,13 @@ import { startApi, type ChainLive } from './api.ts'
 import { loadConfig } from './config.ts'
 import { Store } from './db.ts'
 import { viemClient } from './ethereum/client.ts'
-import { EthereumIngester } from './ethereum/ingest.ts'
+import { EthereumIngester, type EthIngesterStatus } from './ethereum/ingest.ts'
 import { ethereumPoolReader } from './ethereum/pool-reader.ts'
 import { stellarRpc } from './http.ts'
 import { Queries } from './queries.ts'
 import { DataLakeSource } from './stellar/datalake-source.ts'
 import { txDetails } from './stellar/horizon.ts'
-import { StellarIngester } from './stellar/ingest.ts'
+import { StellarIngester, type StellarIngesterStatus } from './stellar/ingest.ts'
 import { stellarPoolReader } from './stellar/pool-reader.ts'
 import { RpcSource } from './stellar/rpc-source.ts'
 import { ChainTrees } from './trees/chain-trees.ts'
@@ -41,7 +41,7 @@ if (process.argv.includes('--rebuild')) {
 
 const s = config.stellar
 const stellarServer = stellarRpc(s.rpcUrl)
-const ingester = new StellarIngester({
+const stellarIngester = new StellarIngester({
   store,
   rpc: new RpcSource(stellarServer, s.pool),
   lake: new DataLakeSource({ archiveUrl: s.archiveUrl, pool: s.pool, passphrase: s.passphrase }),
@@ -52,7 +52,7 @@ const ingester = new StellarIngester({
 })
 
 const e = config.ethereum
-const sepolia = new EthereumIngester({
+const ethereumIngester = new EthereumIngester({
   store,
   client: viemClient({ rpcUrl: e.rpcUrl, pool: e.pool, usdc: e.usdc }),
   deployBlock: e.deployBlock,
@@ -86,9 +86,8 @@ const checkers = {
   }),
 }
 
-type IngestStatus = { head: number; stalled: boolean; lastError: string | null; lastRunAt: number | null }
 // Sepolia has one source, RPC; Stellar reports which one it is reading (null before its first batch).
-const live = (status: IngestStatus & { source?: ChainLive['source'] }, checker: RootChecker) => (): ChainLive => ({
+const live = (status: EthIngesterStatus | StellarIngesterStatus, checker: RootChecker) => (): ChainLive => ({
   head: status.head,
   source: 'source' in status ? (status.source ?? null) : 'rpc',
   stalled: status.stalled,
@@ -120,7 +119,7 @@ const server = await startApi({
   queries: new Queries(store),
   trees,
   remoteRoots: { stellar: remoteRoots('stellar'), ethereum: remoteRoots('ethereum') },
-  live: { stellar: live(ingester.status, checkers.stellar), ethereum: live(sepolia.status, checkers.ethereum) },
+  live: { stellar: live(stellarIngester.status, checkers.stellar), ethereum: live(ethereumIngester.status, checkers.ethereum) },
 })
 log(`API on http://${config.api.host}:${config.api.port}`)
 
@@ -129,8 +128,8 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => co
 
 log(`database ${config.dbPath}`)
 await Promise.all([
-  ingester.run(controller.signal, config.pollMs, () => checkers.stellar.run()),
-  sepolia.run(controller.signal, config.ethereumPollMs, () => checkers.ethereum.run()),
+  stellarIngester.run(controller.signal, config.pollMs, () => checkers.stellar.run()),
+  ethereumIngester.run(controller.signal, config.ethereumPollMs, () => checkers.ethereum.run()),
 ])
 server.close()
 store.close()

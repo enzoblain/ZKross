@@ -48,3 +48,14 @@ test('rebuildDerived recomputes the derived tables from events', () => {
   store.rebuildDerived()
   assert.equal((store.db.prepare('SELECT count(*) c FROM notes').get() as { c: number }).c, 1)
 })
+
+test('knows which transaction hashes are stored, per chain, past one query chunk', () => {
+  const store = new Store(':memory:')
+  const tx = (hash: string) => ({ hash, ledger: 1, position: 1, time: 0, sender: 'G', usdc: [] })
+  const stored = Array.from({ length: 600 }, (_, i) => `h${i}`)
+  store.applyBatch('stellar', [], stored.map(tx), cursor(2))
+  const known = store.knownTxHashes('stellar', [...stored, 'h599', 'new'])
+  assert.equal(known.size, 600)
+  assert.ok(known.has('h599') && !known.has('new'))
+  assert.equal(store.knownTxHashes('ethereum', ['h1']).size, 0)
+})

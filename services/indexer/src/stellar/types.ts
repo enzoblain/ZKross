@@ -1,3 +1,4 @@
+// The shapes the two Stellar sources (RPC, data lake) share with the ingester.
 import type { Cursor } from '../db.ts'
 import type { RawEvent } from '../events.ts'
 

@@ -1,5 +1,5 @@
--- Schema version 1 (docs/indexer.md, "Tables"). Only the Stellar ingestion
--- writes today; the other tables are filled by later tasks (1.3, 1.4).
+-- Schema version 1 (docs/indexer.md, "Tables"). `events` is the source of
+-- truth; every other table is derived from it (Store.applyBatch).
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 
 CREATE TABLE cursors (
