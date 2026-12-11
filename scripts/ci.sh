@@ -98,6 +98,7 @@ if [ "$all" -eq 1 ]; then
             npm ci
             npm run setup
             npm test
+            npm run lint
             npm run build
             cd contract
             cargo fmt --check
