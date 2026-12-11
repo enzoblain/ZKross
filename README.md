@@ -21,6 +21,10 @@ Built during **HackMeridian** on top of
 **Public testnet beta:** <https://zkross.pages.dev>, deployed from `main`
 (see [`docs/deployment.md`](docs/deployment.md)).
 
+**Sprint completion report:** the evidence for each deliverable of the
+Stellar Instawards sprint is in
+[`docs/reports/instawards-2026-12.md`](docs/reports/instawards-2026-12.md).
+
 ---
 
 ## Contents

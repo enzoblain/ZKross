@@ -2,7 +2,7 @@
 
 The task breakdown of ZKross for the Stellar Instawards sprint (December 1 to 30, 2026). Every agent picks a task here, works only on it in a session of its own, and updates its status in its own pull request.
 
-Last updated: 2026-12-10.
+Last updated: 2026-12-11.
 
 Crunch mode starts 2026-12-27; merge freeze 2026-12-30 18:00 Europe/Paris (see `CLAUDE.md`). Anything not done by the crunch is cut or reduced. Deliverable 3 is optional in the statement of work: cut it before cutting M1 or M2.
 
@@ -16,7 +16,7 @@ States: ⬜ to do, 🔄 in progress, ✅ done, ✂️ cut.
 | M2 | Security hardening (Deliverable 2) | `feature/hardening` | Threat model, adversarial and mutation tests in CI, resource-cost table and fixes merged; hardening report in `docs/security/` | ✅ |
 | M3 | Public testnet beta (Deliverable 3a) | `feature/public-beta` | Public beta URL live with monitoring; two-way transfers made on it, hashes recorded | 🔄 |
 | M4 | "Groth16 on Soroban" reference (Deliverable 3b) | `feature/groth16-reference` | Standalone example and tutorial pass their own CI and are published | ✅ |
-| M5 | Completion report | `feature/sprint-report` | `docs/reports/instawards-2026-12.md` links every piece of evidence of the statement of work | ⬜ |
+| M5 | Completion report | `feature/sprint-report` | `docs/reports/instawards-2026-12.md` links every piece of evidence of the statement of work | ✅ On `main`; may get a final refresh before 2026-12-30 if 3.4 or 3.5 land |
 
 ## M0 — Repository setup
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
@@ -74,7 +74,7 @@ Feature branch: `feature/groth16-reference`
 Feature branch: `feature/sprint-report`
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
-| 5.1 | Completion report with every evidence link of the statement of work | docs | M1, M2 | `docs/sprint-report` | `docs/reports/instawards-2026-12.md` | Each deliverable has its links (PRs, CI runs, URLs, hashes, video) | ⬜ |
+| 5.1 | Completion report with every evidence link of the statement of work | docs | M1, M2 | `docs/sprint-report` | `docs/reports/instawards-2026-12.md` | Each deliverable has its links (PRs, CI runs, URLs, hashes, video) | ✅ Hashes and video pending with 3.4 and 3.5, to add in the final refresh |
 
 ## Later
 - Threshold auditor key and key rotation (idea 7).
