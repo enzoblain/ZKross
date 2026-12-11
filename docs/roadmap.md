@@ -83,6 +83,7 @@ The project outlived the hackathon: each part of the repository is brought to th
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
 | C.2 | Code-quality pass on the bridge services and the indexer: comments, dead code, duplicated logic, tests, a typecheck for `services/bridge` | services | — | `refactor/cleanup-services` | `services/bridge/`, `services/indexer/` | Both services typecheck and pass their tests; no behavior change | ✅ |
+| C.5 | Code-quality pass on the Ethereum contracts: NatSpec, template leftovers, formatting and lint config, test gaps, README; contract changes listed for the next redeploy, not made | contracts | — | `refactor/cleanup-ethereum` | `contracts/ethereum/` | `forge fmt --check` and `forge test` pass; deployed bytecode unchanged apart from the metadata hash | ✅ |
 
 ## Later
 - Threshold auditor key and key rotation (idea 7).
