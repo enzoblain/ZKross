@@ -16,7 +16,7 @@ States: ⬜ to do, 🔄 in progress, ✅ done, ✂️ cut.
 | M2 | Security hardening (Deliverable 2) | `feature/hardening` | Threat model, adversarial and mutation tests in CI, resource-cost table and fixes merged; hardening report in `docs/security/` | ✅ |
 | M3 | Public testnet beta (Deliverable 3a) | `feature/public-beta` | Public beta URL live with monitoring; two-way transfers made on it, hashes recorded | 🔄 |
 | M4 | "Groth16 on Soroban" reference (Deliverable 3b) | `feature/groth16-reference` | Standalone example and tutorial pass their own CI and are published | ✅ |
-| M5 | Completion report | `feature/sprint-report` | `docs/reports/instawards-2026-12.md` links every piece of evidence of the statement of work | ⬜ |
+| M5 | Completion report | `feature/sprint-report` | `docs/reports/instawards-2026-12.md` links every piece of evidence of the statement of work | ✅ On `main`; may get a final refresh before 2026-12-30 if 3.4 or 3.5 land |
 
 ## M0 — Repository setup
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |

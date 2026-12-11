@@ -10,10 +10,10 @@ Last updated: 2026-12-11.
 | --- | --- | --- | --- |
 | 1 | Persistent event indexer and full-history recovery (M1) | Done, on `main` | [Deliverable 1](#deliverable-1--persistent-indexer-m1) |
 | 2 | Security hardening (M2) | Done, on `main` | [Deliverable 2](#deliverable-2--security-hardening-m2) |
-| 3a | Public testnet beta (M3) | Partly done: code merged in `feature/public-beta`, not yet live end to end | [Deliverable 3a](#deliverable-3a--public-testnet-beta-m3-optional) |
-| 3b | "Groth16 on Soroban" reference (M4) | Done in this repository; publishing as its own repository pending | [Deliverable 3b](#deliverable-3b--groth16-on-soroban-reference-m4-optional) |
+| 3a | Public testnet beta (M3) | On `main`; site live; services down with the relayer VM; two-way beta transfers (3.4) and demo video (3.5) pending | [Deliverable 3a](#deliverable-3a--public-testnet-beta-m3-optional) |
+| 3b | "Groth16 on Soroban" reference (M4) | Done, on `main`, and published as its own public repository | [Deliverable 3b](#deliverable-3b--groth16-on-soroban-reference-m4-optional) |
 
-Deliverable 3 is optional in the statement of work.
+Deliverable 3 is optional in the statement of work. This report may get a final refresh before the sprint ends (2026-12-30) if the pending items of Deliverable 3a land.
 
 Every link of the form `runs/<id>` is the `ci` workflow on the pull request's last commit; jobs the change did not touch are skipped by the `changes` filter, which the final `Check every job passed or was skipped` job accepts. Repository: <https://github.com/enzoblain/ZKross>.
 
@@ -69,30 +69,33 @@ Pending operator step before the next run of the services (from #18): rerun `bas
 
 ## Deliverable 3a — Public testnet beta (M3, optional)
 
-Feature branch `feature/public-beta` is **not yet merged into `main`**.
+Feature branch `feature/public-beta` reached `main` in one squash, [#30](https://github.com/enzoblain/ZKross/pull/30) ([`565551d`](https://github.com/enzoblain/ZKross/commit/565551d)). Setup: [`docs/deployment.md`](../deployment.md); operations: [`docs/operations.md`](../operations.md); user guide: [`docs/user-guide.md`](../user-guide.md).
 
-| Task | What | Pull request | Merge commit (in `feature/public-beta`) | CI run | State |
+| Task | What | Pull request | Merge commit | CI run | State |
 | --- | --- | --- | --- | --- | --- |
-| 3.1 | Site and services deployed from `main`, configurable indexer URL, [`docs/deployment.md`](https://github.com/enzoblain/ZKross/blob/feature/public-beta/docs/deployment.md) | [#21](https://github.com/enzoblain/ZKross/pull/21) | `4ef9cc1` | [48651304711](https://github.com/enzoblain/ZKross/actions/runs/48651304711) | Code merged, deploy not complete (see pending) |
-| 3.2 | Health routes per service and a scheduled uptime check, [`docs/operations.md`](https://github.com/enzoblain/ZKross/blob/feature/public-beta/docs/operations.md) | [#25](https://github.com/enzoblain/ZKross/pull/25) | `23540ac` | [48658513320](https://github.com/enzoblain/ZKross/actions/runs/48658513320) | Merged in `feature/public-beta` |
-| 3.3 | User guide | no pull request merged yet | — | — | Pending |
-| 3.4 | Two-way transfers on the beta, hashes recorded | — | — | — | Pending |
+| 3.1 | Site on Cloudflare Pages and services on the VM deployed from `main`, configurable indexer URL | [#21](https://github.com/enzoblain/ZKross/pull/21) | `4ef9cc1` (in `feature/public-beta`) | [48651304711](https://github.com/enzoblain/ZKross/actions/runs/48651304711) | Done; site live, service deploy blocked by the VM (see below) |
+| 3.2 | Health routes per service and a scheduled uptime check | [#25](https://github.com/enzoblain/ZKross/pull/25) | `23540ac` (in `feature/public-beta`) | [48658513320](https://github.com/enzoblain/ZKross/actions/runs/48658513320) | Done |
+| 3.3 | User guide with screenshots | [#28](https://github.com/enzoblain/ZKross/pull/28) | `cecfe2b` (in `feature/public-beta`) | [48848654119](https://github.com/enzoblain/ZKross/actions/runs/48848654119) | Done |
+| — | Review fixes: relayer health stays ok and failed settlements are counted (commit `10742e6` on the feature → `main` branch) | [#30](https://github.com/enzoblain/ZKross/pull/30) | — | — | Done |
+| M3 | Feature `feature/public-beta` → `main`, one squash | [#30](https://github.com/enzoblain/ZKross/pull/30) | [`565551d`](https://github.com/enzoblain/ZKross/commit/565551d) | [48868192057](https://github.com/enzoblain/ZKross/actions/runs/48868192057) (PR), [48869671822](https://github.com/enzoblain/ZKross/actions/runs/48869671822) (push to `main`) | Merged |
+| 3.4 | Two-way transfers on the beta, hashes recorded | — | — | — | Pending (deferred) |
 | 3.5 | Demo video | — | — | — | Pending |
+
+M3 was merged into `main` without 3.4 and 3.5 at the owner's request (2026-12-11), because the AWS VM hosting the relayer is down.
 
 Live evidence:
 
-- Site: <https://zkross.pages.dev> answered HTTP 200 on 2026-12-11; the last `Deploy site` run on `main` succeeded ([48661493280](https://github.com/enzoblain/ZKross/actions/runs/48661493280)).
-- Services: the last `Deploy service` run on `main` **failed** with an SSH timeout to the VM ([48661493212](https://github.com/enzoblain/ZKross/actions/runs/48661493212)); the relayer URL (`https://54.246.42.67.sslip.io`) does not answer.
+- Site: <https://zkross.pages.dev> answered HTTP 200 on 2026-12-11; `Deploy site` succeeded on the push of #30 ([48869671756](https://github.com/enzoblain/ZKross/actions/runs/48869671756)) and of #31 ([48878640814](https://github.com/enzoblain/ZKross/actions/runs/48878640814)).
+- Services: `Deploy service` on the push of #30 **failed**: SSH to the VM timed out on port 22 ([48869671729](https://github.com/enzoblain/ZKross/actions/runs/48869671729)). The relayer URL (`https://54.246.42.67.sslip.io`) did not answer on 2026-12-11.
 
 ### Pending (Deliverable 3a)
 
 | Item | What is needed | From |
 | --- | --- | --- |
-| Beta URL fully live (3.1) | Restart or replace the VM; if replaced, update the `VM_HOST` and `VITE_RELAYER_URL` repository variables; check the deploy secrets (`VM_SSH_KEY`, `VM_KNOWN_HOSTS`, `CLOUDFLARE_*`); then merge `feature/public-beta` → `main` after its whole-feature review and rerun `Deploy service` | the user |
+| Services live (3.1) | Restart or replace the AWS VM; if replaced, update the `VM_HOST` and `VITE_RELAYER_URL` repository variables and the deploy secrets (`VM_SSH_KEY`, `VM_KNOWN_HOSTS`); then rerun `Deploy service` | the user |
 | Public indexer URL (3.1) | Either a tunnel from the user's Mac (needs the user's go-ahead) or `ZKROSS_SETUP_INDEXER=1` on the VM, then set `VITE_INDEXER_URL` | the user |
 | Uptime alerts (3.2) | The scheduled uptime check needs the VM up and its alert destination configured by the operator | the user |
-| User guide (3.3) | Merge of its pull request with screenshots | in progress in another session |
-| Two-way transfers (3.4) | Stellar → Sepolia and back on the beta, which needs the VM up; transaction hashes to be listed here | the user (wallets, funds) |
+| Two-way transfers (3.4) | Stellar → Sepolia and back on the beta once the VM is up; transaction hashes to be listed here | the user (wallets, funds) |
 | Demo video (3.5) | Recorded by the user; link to add to the README and here | the user |
 
 ## Deliverable 3b — "Groth16 on Soroban" reference (M4, optional)
@@ -105,14 +108,11 @@ Standalone example in [`examples/groth16-soroban/`](../../examples/groth16-sorob
 | 4.2 | Tutorial finish and resource costs | [#22](https://github.com/enzoblain/ZKross/pull/22) | `838c18f` | [48651896579](https://github.com/enzoblain/ZKross/actions/runs/48651896579) |
 | — | Sync `feature/groth16-reference` with `main` | [#26](https://github.com/enzoblain/ZKross/pull/26) | `7094b41` | [48658181422](https://github.com/enzoblain/ZKross/actions/runs/48658181422) |
 | M4 | Feature → `main`, one squash (#24, the first attempt, was closed to let this merge cleanly) | [#27](https://github.com/enzoblain/ZKross/pull/27) | [`51d104e`](https://github.com/enzoblain/ZKross/commit/51d104e) | [48660142505](https://github.com/enzoblain/ZKross/actions/runs/48660142505) (PR), [48661493338](https://github.com/enzoblain/ZKross/actions/runs/48661493338) (push to `main`) |
+| 4.3 | Published as its own public repository, linked from the README and the example | [#31](https://github.com/enzoblain/ZKross/pull/31) | [`73350d0`](https://github.com/enzoblain/ZKross/commit/73350d0) | [48878324445](https://github.com/enzoblain/ZKross/actions/runs/48878324445) (PR), [48878640804](https://github.com/enzoblain/ZKross/actions/runs/48878640804) (push to `main`) |
 
 On-chain evidence (Stellar testnet): the fixture verification key is deployed as contract [`CCIGYOTNDOOHKMK2F4OUEIDEAQQMAWLDM54URWBITPB677HFEMBOM3G2`](https://stellar.expert/explorer/testnet/contract/CCIGYOTNDOOHKMK2F4OUEIDEAQQMAWLDM54URWBITPB677HFEMBOM3G2). A testnet simulation of `verify` costs about 28.0 M CPU instructions (7.0% of the 400 M limit); the WASM is about 8 KB. The example has its own `groth16-example` job in `ci`.
 
-### Pending (Deliverable 3b)
-
-| Item | What is needed | From |
-| --- | --- | --- |
-| Publish as its own public repository (4.3) | The user's go-ahead and the target repository name; then link it from the README and here | the user |
+Public repository: <https://github.com/enzoblain/Groth16-Soroban>, with its own CI. Nothing is pending for Deliverable 3b.
 
 ## Reproduce the checks
 
