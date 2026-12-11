@@ -33,7 +33,7 @@ describe('Stellar pool events', () => {
     expect(noteLeaves(events)).toEqual([hex32(0xc0n), hex32(0xc1n)])
   })
 
-  it('places each bridge message and its zero sibling in the outbox (SPEC.md B6)', () => {
+  it('places each bridge message and its zero sibling in the outbox (docs/spec.md B6)', () => {
     expect(outboxLeaves(events)).toEqual([hex32(0xb0n), hex32(0)])
   })
 

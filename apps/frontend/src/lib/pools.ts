@@ -90,7 +90,7 @@ export type Pool = {
   admin(): Promise<string>
   /** Note-tree leaves in index order. */
   noteLeaves(): Promise<Hex[]>
-  /** Outbox leaves (pairs (C, 0), SPEC.md B6) in index order. */
+  /** Outbox leaves (pairs (C, 0), docs/spec.md B6) in index order. */
   outboxLeaves(): Promise<Hex[]>
   isKnownRemoteRoot(root: Hex): Promise<boolean>
   isClaimed(claimNullifier: Hex): Promise<boolean>

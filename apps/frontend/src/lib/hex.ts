@@ -1,5 +1,5 @@
 // Hex encodings shared by the prover client, the pools and note delivery.
-// Field elements travel as 32-byte, 0x-prefixed big-endian hex (SPEC.md A).
+// Field elements travel as 32-byte, 0x-prefixed big-endian hex (docs/spec.md A).
 import type { Hex } from './zk/types'
 
 /** A field element or other 256-bit value as 0x-prefixed, zero-padded 32-byte hex. */
