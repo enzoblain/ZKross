@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
-import { heartbeat, registered, serveHealth } from "./health.ts";
+import { heartbeat, registered, serveHealth, untilNextRound } from "./health.ts";
 
 test("a heartbeat is healthy while rounds finish and stale after three intervals", () => {
   let now = 1_000_000;
@@ -66,4 +66,9 @@ test("serveHealth survives a taken port", async () => {
   await new Promise((r) => setTimeout(r, 100));
   assert.equal(second.listening, false);
   first.close();
+});
+
+test("rounds start every interval from the previous round's start", () => {
+  assert.equal(untilNextRound(0, 60_000, 10_000), 50_000, "a short round waits the rest of the interval");
+  assert.equal(untilNextRound(0, 60_000, 90_000), 0, "a round longer than the interval starts the next at once");
 });

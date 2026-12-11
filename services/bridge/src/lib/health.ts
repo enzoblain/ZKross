@@ -48,6 +48,16 @@ export function heartbeat(name: string, intervalMs: number, clock: () => number 
   return hb;
 }
 
+/**
+ * How long a loop waits before its next round: rounds start every
+ * `intervalMs` from the start of the previous one, not a full interval after
+ * it ends, so a slow round (Stellar confirmation) does not stretch the gap
+ * between beats past the three-interval threshold.
+ */
+export function untilNextRound(roundStart: number, intervalMs: number, now: number = Date.now()): number {
+  return Math.max(0, roundStart + intervalMs - now);
+}
+
 /** Heartbeats registered in this process (the relayer folds them into its own /health). */
 export function registered(): Heartbeat[] {
   return [...beats.values()];

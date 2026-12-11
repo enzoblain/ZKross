@@ -95,6 +95,17 @@ test("/health turns 503 when a root poster in the same process stops finishing r
   const stale = health();
   assert.equal(stale.status, 503);
   assert.equal((stale.body.loops as any)["root-poster-test"].ok, false);
+  // Over HTTP (a fresh client address, under the rate limit): /health stays
+  // the relayer's own "ok", only /health/loops carries the loops' state.
+  const headers = { "x-forwarded-for": "198.51.100.42" };
+  const plain = await fetch(`${base}/health`, { headers });
+  assert.equal(plain.status, 200);
+  const plainBody = await plain.json();
+  assert.equal(plainBody.ok, true);
+  assert.equal(plainBody.loops["root-poster-test"].ok, false);
+  const loops = await fetch(`${base}/health/loops`, { headers });
+  assert.equal(loops.status, 503);
+  assert.equal((await loops.json()).ok, false);
   hb.beat(new Error("round failed"));
   now += 10_000;
   assert.equal(health().status, 503, "rounds that only fail do not count");

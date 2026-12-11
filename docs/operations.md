@@ -11,11 +11,13 @@ could quote an RPC URL.
 
 | Service | Route | Healthy when | Reachable from outside |
 | --- | --- | --- | --- |
-| Relayer | `https://<VM host>/health` | It answers. Always 200 while it runs, because the site reads its accounts there; the loops' state is in the body | Yes, through Caddy |
+| Relayer | `https://<VM host>/health` | It answers. Always 200 with `"ok": true` while it runs, because the site reads its accounts there; the loops' state is under `loops`, and only `/health/loops` folds it into `ok` | Yes, through Caddy |
 | Root poster | `https://<VM host>/health/loops` (`loops.root-poster`); standalone: `ZKROSS_POSTER_HEALTH_PORT` | A round **succeeded** within three `ZKROSS_POST_INTERVAL`s (default 60 s), so a loop whose every round fails (RPC down, account out of funds) turns 503. A round with one failed direction counts as failed; `lastRoundFailed` and `lastSuccessAgoSeconds` show it | Through the relayer |
-| Refund attester | `http://127.0.0.1:8791/health` on the VM (`ZKROSS_ATTESTER_HEALTH_PORT`, set by `server-setup.sh`) | A round succeeded within three `ZKROSS_ATTEST_INTERVAL`s (default 300 s) | No: loopback only, it holds a signing key |
+| Refund attester | `http://127.0.0.1:8791/health` on the VM (`ZKROSS_ATTESTER_HEALTH_PORT`, set by `server-setup.sh`) | A round **succeeded** within three `ZKROSS_ATTEST_INTERVAL`s (default 300 s). A round where any settlement failed (account out of funds, RPC down) counts as failed; `lastRoundFailed` and `lastSuccessAgoSeconds` show it | No: loopback only, it holds a signing key |
 | Indexer | `https://<VM host>/indexer/health` (on the Mac: `http://127.0.0.1:8790/health`) | Both ingesters finished a step in the last 2 minutes (see `indexer.md`) | Only once it has a public URL |
 
+Rounds start every interval, counted from the start of the previous round, so
+a slow round does not stretch the gap between two rounds past the threshold.
 "Alive" means the loop keeps succeeding, so a hung RPC call, failing rounds or a dead loop
 turns the route to 503 even though the process is up. Details of why a round
 fails are in the logs (`journalctl -u zkross-bridge`, `-u zkross-refund-attester`,

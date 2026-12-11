@@ -273,8 +273,9 @@ export function startRelayer(port = PORT) {
       if (m) return send(res, 200, await status(m[1]), origin);
       if (req.method === "GET" && req.url === "/health") {
         // The site reads the relayer's accounts here, so it stays 200 while
-        // the relayer itself works; the loops' state is in the body.
-        return send(res, 200, health().body, origin);
+        // the relayer itself works, and its "ok" is the relayer's own: the
+        // loops' state is under "loops", aggregated only by /health/loops.
+        return send(res, 200, { ...health().body, ok: true }, origin);
       }
       // Strict variant for the uptime check: 503 when a loop has stopped succeeding.
       if (req.method === "GET" && req.url === "/health/loops") {

@@ -21,7 +21,7 @@ import { sepolia } from "viem/chains";
 import { SEPOLIA_RPC, deployments, env, links, need } from "./lib/config.ts";
 import { poolAbi } from "./lib/eth.ts";
 import { Indexer, type IndexerChain } from "./lib/indexer.ts";
-import { heartbeat, serveHealth } from "./lib/health.ts";
+import { heartbeat, serveHealth, untilNextRound } from "./lib/health.ts";
 import * as stellar from "./lib/stellar.ts";
 
 const STELLAR_POOL = deployments.stellarTestnet.zkross.pool as string;
@@ -117,6 +117,7 @@ export async function runRootPoster(once = false) {
   const hb = heartbeat("root-poster", interval);
   if (!once && env.ZKROSS_POSTER_HEALTH_PORT) serveHealth(hb, Number(env.ZKROSS_POSTER_HEALTH_PORT));
   for (;;) {
+    const roundStart = Date.now();
     try {
       for (const p of await round()) console.log(`[root-poster] ${p.direction} root ${p.root}: ${p.tx}`);
       hb.beat(failures > 0 ? new Error("a direction failed") : undefined);
@@ -125,7 +126,7 @@ export async function runRootPoster(once = false) {
       hb.beat(e);
     }
     if (once) break;
-    await new Promise((r) => setTimeout(r, interval));
+    await new Promise((r) => setTimeout(r, untilNextRound(roundStart, interval)));
   }
 }
 
