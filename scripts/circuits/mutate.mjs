@@ -11,11 +11,12 @@
 // first) and `equivalent` (why no witness can tell the mutant from the real
 // circuit: it is reported as surviving and does not fail the run).
 //
-// Needs circom 2.2.3 on PATH and, under $ZKROSS_BUILD/spp, the SPP tree with
-// circomlib at circuits/circomlib.lock in circuits/src/circomlib (WSL or a
-// local machine: scripts/build/sync-spp.sh and a normal circuit build; CI: the
-// `circuits` job of .github/workflows/ci.yml):
-//   node scripts/circuits/mutate.mjs [--only O1,I3] [--report out.md]
+// Needs circom 2.2.3 on PATH and, under $ZKROSS_BUILD/spp (default
+// ~/zkross-build/spp), the SPP tree with circomlib at circuits/circomlib.lock
+// in circuits/src/circomlib (locally: scripts/build/sync-spp.sh and a circuit
+// build; CI: the `circuits` job of .github/workflows/ci.yml).
+//
+// Usage: node scripts/circuits/mutate.mjs [--only O1,I3] [--report out.md]
 import { execSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";

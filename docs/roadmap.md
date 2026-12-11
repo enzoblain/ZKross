@@ -84,6 +84,7 @@ The project outlived the hackathon: each part of the repository is brought to th
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
 | C.2 | Code-quality pass on the bridge services and the indexer: comments, dead code, duplicated logic, tests, a typecheck for `services/bridge` | services | — | `refactor/cleanup-services` | `services/bridge/`, `services/indexer/` | Both services typecheck and pass their tests; no behavior change | ✅ |
+| C.7 | Code-quality pass on the scripts: usage lines and comments, WSL-mirror and one-off leftovers removed, quoting and a bash 3.2 fix in the Stellar deploy | scripts | — | `refactor/cleanup-scripts` | `scripts/` | Every shell script passes `bash -n` (bash 3.2 and 5); the mutation check, the local Ethereum flow and the verifier fixture check pass; deploy behavior unchanged apart from the fixes listed in the PR | ✅ |
 
 ## Later
 - Threshold auditor key and key rotation (idea 7).

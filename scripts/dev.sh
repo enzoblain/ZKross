@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
-# Runs the whole testnet stack from one terminal: the bridge service (root
-# poster + relayer, services/bridge), the event indexer (services/indexer) and
-# the site (Vite dev server, pointed at the indexer). Their output is prefixed
-# [service] / [indexer] / [site]; Ctrl+C stops all, and if one of them stops,
-# the others are stopped too. An indexer already answering on its port (the
-# launchd agent, scripts/indexer/launchd.sh) is reused.
-#   bash scripts/dev.sh                 both
+# Runs the whole testnet stack from one terminal (npm start): the bridge
+# service (root poster + relayer, services/bridge), the event indexer
+# (services/indexer) and the site (Vite dev server, pointed at the indexer).
+# Their output is prefixed [service] / [indexer] / [site]; Ctrl+C stops all,
+# and if one of them stops, the others are stopped too.
+#
+# Usage:
+#   bash scripts/dev.sh                 service, indexer and site
 #   bash scripts/dev.sh --site-only     the site only (the relayer runs elsewhere)
 #   bash scripts/dev.sh --service-only  the service only
+#
 # Before starting, it checks what each needs (.env keys, the browser prover
-# files, free ports) and says what is missing. A relayer
-# already answering on its port is reused instead of failing with EADDRINUSE.
+# files, free ports) and says what is missing. A relayer or an indexer already
+# answering on its port (for the indexer, the launchd agent of
+# scripts/indexer/launchd.sh) is reused instead of failing with EADDRINUSE.
 set -euo pipefail
 set -m # each background job gets its own process group, so stopping it stops its children
 
@@ -62,7 +65,7 @@ if [ "$INDEXER" = 1 ]; then
   [ -x "$REPO/node_modules/.bin/tsx" ] || fail "tsx is missing: run npm install at the repo root."
 fi
 if [ "$SERVICE" = 1 ]; then
-  [ -f "$REPO/.env" ] || fail "No .env at the repo root: the relayer and root poster need its testnet keys (scripts/testnet/create-accounts.sh, or ask Emin)."
+  [ -f "$REPO/.env" ] || fail "No .env at the repo root: the relayer and root poster need its testnet keys (scripts/testnet/create-accounts.sh)."
   [ -x "$REPO/node_modules/.bin/tsx" ] || fail "tsx is missing: run npm install at the repo root."
 fi
 
