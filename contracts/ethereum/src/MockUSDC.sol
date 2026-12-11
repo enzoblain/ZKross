@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity ^0.8.24;
 
-/// @title tUSDC, the project's test token on Ethereum.
-/// @notice A minimal ERC-20 with 6 decimals, minted only by its owner.
-/// Testnet only.
-// TODO(SPEC): decimals must match the Stellar tUSDC asset so bridged amounts
-// mean the same on both chains.
+/// @title Stand-in for USDC in local tests and anvil deployments.
+/// @notice A minimal ERC-20 with USDC's 6 decimals, minted only by its owner.
+/// Never deployed on a public chain: on Sepolia the pool uses Circle's USDC
+/// (`script/Deploy.s.sol` refuses anything else).
 contract MockUSDC {
     string public constant name = "Test USDC";
     string public constant symbol = "tUSDC";
@@ -19,14 +18,18 @@ contract MockUSDC {
     event Transfer(address indexed from, address indexed to, uint256 value);
     event Approval(address indexed owner, address indexed spender, uint256 value);
 
+    /// `mint` was called by someone other than the deployer.
     error NotOwner();
+    /// The sender's balance is below the amount.
     error InsufficientBalance();
+    /// The spender's allowance is below the amount.
     error InsufficientAllowance();
 
     constructor() {
         owner = msg.sender;
     }
 
+    /// Creates `amount` for `to`. Owner only.
     function mint(address to, uint256 amount) external {
         if (msg.sender != owner) revert NotOwner();
         totalSupply += amount;
@@ -34,17 +37,21 @@ contract MockUSDC {
         emit Transfer(address(0), to, amount);
     }
 
+    /// ERC-20 `approve`.
     function approve(address spender, uint256 amount) external returns (bool) {
         allowance[msg.sender][spender] = amount;
         emit Approval(msg.sender, spender, amount);
         return true;
     }
 
+    /// ERC-20 `transfer`.
     function transfer(address to, uint256 amount) external returns (bool) {
         _transfer(msg.sender, to, amount);
         return true;
     }
 
+    /// ERC-20 `transferFrom`; an allowance of `type(uint256).max` is never
+    /// decreased.
     function transferFrom(address from, address to, uint256 amount) external returns (bool) {
         uint256 allowed = allowance[from][msg.sender];
         if (allowed != type(uint256).max) {

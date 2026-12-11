@@ -178,16 +178,24 @@ abstract contract PoolTestBase is Test {
             out[k++] = cts[i].r.x;
             out[k++] = cts[i].r.y;
         }
-        for (uint256 i = 0; i < nCt; i++) out[k++] = cts[i].c1;
-        for (uint256 i = 0; i < nCt; i++) out[k++] = cts[i].c2;
-        for (uint256 i = 0; i < nCt; i++) out[k++] = cts[i].c3;
+        for (uint256 i = 0; i < nCt; i++) {
+            out[k++] = cts[i].c1;
+        }
+        for (uint256 i = 0; i < nCt; i++) {
+            out[k++] = cts[i].c2;
+        }
+        for (uint256 i = 0; i < nCt; i++) {
+            out[k++] = cts[i].c3;
+        }
         out[k++] = d.x;
         out[k++] = d.y;
         out[k++] = uint256(p.extDataHash); // nonce
         out[k++] = p.root;
         out[k++] = p.publicAmount;
         out[k++] = uint256(p.extDataHash);
-        for (uint256 i = 0; i < p.inputNullifiers.length; i++) out[k++] = p.inputNullifiers[i];
+        for (uint256 i = 0; i < p.inputNullifiers.length; i++) {
+            out[k++] = p.inputNullifiers[i];
+        }
         out[k++] = p.outputCommitment0;
         out[k++] = p.outputCommitment1;
     }
@@ -197,9 +205,12 @@ abstract contract PoolTestBase is Test {
         verifier.expect(p.proof, _expectedInputs(p, d));
     }
 
-    function _expectTransactRevert(ShieldedPool pool, ShieldedPool.Proof memory p, ShieldedPool.ExtData memory e, bytes4 sel)
-        internal
-    {
+    function _expectTransactRevert(
+        ShieldedPool pool,
+        ShieldedPool.Proof memory p,
+        ShieldedPool.ExtData memory e,
+        bytes4 sel
+    ) internal {
         vm.expectRevert(sel);
         pool.transact(p, e);
     }
@@ -215,7 +226,6 @@ abstract contract PoolTestBase is Test {
         v[0] = a;
         v[1] = b;
     }
-
 }
 
 contract ShieldedPoolTest is PoolTestBase {
@@ -802,9 +812,16 @@ contract ShieldedPoolTest is PoolTestBase {
     /// A verifier that reverts is reported as InvalidProof too (SPP's
     /// `try_verify` mapping of verifier errors).
     function test_transactReportsAVerifierRevertAsInvalidProof() public {
-        ShieldedPool pool =
-            new ShieldedPool(
-            admin, address(token), address(new RevertingVerifier()), 1000, 3, KDF_DOMAIN, _pt(1, 2), VIEW_ONLY, _bridgeConfig()
+        ShieldedPool pool = new ShieldedPool(
+            admin,
+            address(token),
+            address(new RevertingVerifier()),
+            1000,
+            3,
+            KDF_DOMAIN,
+            _pt(1, 2),
+            VIEW_ONLY,
+            _bridgeConfig()
         );
         (ShieldedPool.Proof memory p, ShieldedPool.ExtData memory e) = _mkProof(pool, 0xE5, VIEW_ONLY);
         _expectTransactRevert(pool, p, e, ShieldedPool.InvalidProof.selector);

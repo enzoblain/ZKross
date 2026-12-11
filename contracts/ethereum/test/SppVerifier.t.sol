@@ -30,8 +30,7 @@ contract SppVerifierTest is Test {
         // precompile, and so the verifier, takes [c1, c0].
         pA = [_u(proof, ".pi_a[0]"), _u(proof, ".pi_a[1]")];
         pB = [
-            [_u(proof, ".pi_b[0][1]"), _u(proof, ".pi_b[0][0]")],
-            [_u(proof, ".pi_b[1][1]"), _u(proof, ".pi_b[1][0]")]
+            [_u(proof, ".pi_b[0][1]"), _u(proof, ".pi_b[0][0]")], [_u(proof, ".pi_b[1][1]"), _u(proof, ".pi_b[1][0]")]
         ];
         pC = [_u(proof, ".pi_c[0]"), _u(proof, ".pi_c[1]")];
 
@@ -57,7 +56,9 @@ contract SppVerifierTest is Test {
         assertEq(pA[1], vm.parseJsonUint(cd, ".a[1]"));
         for (uint256 i = 0; i < 2; i++) {
             for (uint256 j = 0; j < 2; j++) {
-                assertEq(pB[i][j], vm.parseJsonUint(cd, string.concat(".b[", vm.toString(i), "][", vm.toString(j), "]")));
+                assertEq(
+                    pB[i][j], vm.parseJsonUint(cd, string.concat(".b[", vm.toString(i), "][", vm.toString(j), "]"))
+                );
             }
         }
         assertEq(pC[0], vm.parseJsonUint(cd, ".c[0]"));

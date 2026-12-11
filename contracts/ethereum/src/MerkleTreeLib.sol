@@ -36,9 +36,13 @@ library MerkleTreeLib {
         mapping(uint256 => uint256) rootSlots;
     }
 
+    /// `levels` is 0 or above 32.
     error WrongLevels();
+    /// The tree has no room for two more leaves.
     error MerkleTreeFull();
+    /// The leaf counter is odd; it cannot be, as leaves go in by pairs.
     error NextIndexNotEven();
+    /// `init` was called on a tree that already has levels.
     error AlreadyInitialized();
 
     /// SPP's `MerkleTreeWithHistory::init`.
@@ -73,9 +77,12 @@ library MerkleTreeLib {
         uint256 currentIndex = uint256(index) >> 1;
         for (uint256 lvl = 1; lvl < levels_; lvl++) {
             if (currentIndex & 1 == 1) {
+                // Lint: Poseidon2 is our own linked library, not an untrusted contract.
+                // forge-lint: disable-next-line(calls-loop)
                 currentHash = Poseidon2.compress(t.filledSubtrees[lvl - 1], currentHash);
             } else {
                 t.filledSubtrees[lvl - 1] = currentHash;
+                // forge-lint: disable-next-line(calls-loop)
                 currentHash = Poseidon2.compress(currentHash, MerkleZeroHashes.zeroHash(lvl));
             }
             currentIndex >>= 1;
@@ -90,6 +97,7 @@ library MerkleTreeLib {
         t.rootSlots[currentHash] += 1;
 
         // index + 2 <= 2^levels <= 2^32, so both indexes fit in uint32.
+        // forge-lint: disable-next-line(unsafe-typecast)
         return (uint32(index), uint32(index + 1));
     }
 
