@@ -1,4 +1,4 @@
-//! ZKross private bridge on Stellar (SPEC.md Part B).
+//! ZKross private bridge on Stellar (docs/spec.md Part B).
 //!
 //! `bridge_out`, `bridge_in`, `post_remote_root`, `finalize`, `refund` and
 //! `add_liquidity`, the same functions as the Ethereum pool's
@@ -129,7 +129,7 @@ pub enum BridgeKey {
     RemoteRoot(U256),
 }
 
-// SPEC.md B11: the Stellar bridge ext-data hashes, SPP's scheme (keccak256 of
+// docs/spec.md B11: the Stellar bridge ext-data hashes, SPP's scheme (keccak256 of
 // the XDR of a sorted ScMap, reduced mod r), bound to this pool and token.
 #[contracttype]
 struct BridgeOutExtDataDomain {
@@ -211,7 +211,7 @@ pub struct LiquidityAddedEvent {
 /// The outbox: SPP's `merkle_with_history` algorithm (two leaves per insert,
 /// `compress` nodes, the "XLM" empty leaf, 90 roots) under its own storage
 /// key, so it can sit next to the note tree. Checked against SPP's own tree
-/// via the SPEC.md vectors.
+/// via the docs/spec.md vectors.
 pub(crate) struct Outbox;
 
 impl Outbox {
@@ -286,7 +286,7 @@ fn config(env: &Env) -> Result<BridgeConfig, Error> {
     env.storage().instance().get(&BridgeKey::Config).ok_or(Error::NotInitialized)
 }
 
-/// SPEC.md B2: 2^64 + the first 8 bytes of the network ID (sha256 of the
+/// docs/spec.md B2: 2^64 + the first 8 bytes of the network ID (sha256 of the
 /// network passphrase), big-endian.
 pub fn local_chain_id(env: &Env) -> U256 {
     let id = env.ledger().network_id().to_array();

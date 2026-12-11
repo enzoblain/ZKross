@@ -1,6 +1,6 @@
-// Root poster (PLAN.md Phase 5, SPEC.md B6): copies each chain's outbox root
-// to the other chain. Stellar ledgers are final when closed. Ethereum roots
-// are read at the block ZKROSS_ETH_ROOT_BLOCK names:
+// Root poster (docs/spec.md B6): copies each chain's outbox root to the other
+// chain. Stellar ledgers are final when closed. Ethereum roots are read at the
+// block ZKROSS_ETH_ROOT_BLOCK names:
 //   finalized (default)  ~15 min after a bridge out; can't be reorged away
 //   safe                 ~7-12 min; a reorg past it is very unlikely
 //   <n>                  n blocks below the head, e.g. 3 (~1 min); testnet only
@@ -21,7 +21,7 @@ import { sepolia } from "viem/chains";
 import { SEPOLIA_RPC, deployments, env, links, need } from "./lib/config.ts";
 import { poolAbi } from "./lib/eth.ts";
 import { Indexer, type IndexerChain } from "./lib/indexer.ts";
-import { heartbeat, serveHealth, untilNextRound } from "./lib/health.ts";
+import { runRounds } from "./lib/health.ts";
 import * as stellar from "./lib/stellar.ts";
 
 const STELLAR_POOL = deployments.stellarTestnet.zkross.pool as string;
@@ -41,6 +41,7 @@ async function ethRootBlock(): Promise<bigint> {
   return (await pub.getBlockNumber()) - BigInt(ETH_ROOT_BLOCK);
 }
 
+/** A root copied to the other chain, with its transaction link. */
 export type Posted = { direction: string; root: string; tx: string };
 
 /**
@@ -89,22 +90,20 @@ export async function postEthereumRoot(): Promise<Posted | null> {
   return { direction: "Sepolia -> Stellar", root: root.toString(), tx: links.stellarTx(txHash ?? "") };
 }
 
-/** Directions that failed in the latest round, for the heartbeat. */
-let failures = 0;
-
-export async function round(): Promise<Posted[]> {
-  const out: Posted[] = [];
-  failures = 0;
+/** Posts both directions; a direction that fails is logged and counted, and does not stop the other. */
+export async function round(): Promise<{ posted: Posted[]; failed: number }> {
+  const posted: Posted[] = [];
+  let failed = 0;
   for (const f of [postStellarRoot, postEthereumRoot]) {
     try {
       const p = await f();
-      if (p) out.push(p);
+      if (p) posted.push(p);
     } catch (e) {
-      failures++;
+      failed++;
       console.error(`[root-poster] ${f.name}: ${(e as Error).message}`);
     }
   }
-  return out;
+  return { posted, failed };
 }
 
 /**
@@ -113,21 +112,17 @@ export async function round(): Promise<Posted[]> {
  * ZKROSS_POSTER_HEALTH_PORT (loopback) when that is set.
  */
 export async function runRootPoster(once = false) {
-  const interval = Number(env.ZKROSS_POST_INTERVAL ?? 60) * 1000;
-  const hb = heartbeat("root-poster", interval);
-  if (!once && env.ZKROSS_POSTER_HEALTH_PORT) serveHealth(hb, Number(env.ZKROSS_POSTER_HEALTH_PORT));
-  for (;;) {
-    const roundStart = Date.now();
-    try {
-      for (const p of await round()) console.log(`[root-poster] ${p.direction} root ${p.root}: ${p.tx}`);
-      hb.beat(failures > 0 ? new Error("a direction failed") : undefined);
-    } catch (e) {
-      console.error(`[root-poster] ${(e as Error).message}`);
-      hb.beat(e);
-    }
-    if (once) break;
-    await new Promise((r) => setTimeout(r, untilNextRound(roundStart, interval)));
-  }
+  await runRounds({
+    name: "root-poster",
+    intervalMs: Number(env.ZKROSS_POST_INTERVAL ?? 60) * 1000,
+    once,
+    healthPort: env.ZKROSS_POSTER_HEALTH_PORT ? Number(env.ZKROSS_POSTER_HEALTH_PORT) : undefined,
+    round: async () => {
+      const { posted, failed } = await round();
+      for (const p of posted) console.log(`[root-poster] ${p.direction} root ${p.root}: ${p.tx}`);
+      return failed;
+    },
+  });
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) await runRootPoster(process.argv.includes("--once"));

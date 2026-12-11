@@ -14,7 +14,7 @@
 //! `#[contract]`/`#[contractimpl]`, so it carries no exports to collide.
 #![allow(clippy::too_many_arguments)]
 
-// ZKross: the private bridge (SPEC.md Part B), a child module so it can use
+// ZKross: the private bridge (docs/spec.md Part B), a child module so it can use
 // this contract's private helpers.
 mod bridge;
 pub use bridge::*;
@@ -90,7 +90,7 @@ pub enum Error {
     NoPendingAdmin = 20,
     /// An association set does not run the code fixed at construction
     TreeCodeMismatch = 21,
-    // ZKross bridge errors (SPEC.md Part B).
+    // ZKross bridge errors (docs/spec.md Part B).
     /// The bridge configuration is unusable
     InvalidBridgeConfig = 22,
     /// The remote outbox root was never posted

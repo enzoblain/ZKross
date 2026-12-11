@@ -1,5 +1,5 @@
 // An append-only copy of SPP's Merkle tree (`pool-core::merkle_with_history`,
-// SPEC.md A and B6): fixed depth, `compress` nodes, empty subtrees hashed from
+// docs/spec.md A and B6): fixed depth, `compress` nodes, empty subtrees hashed from
 // the "XLM" leaf. It keeps every complete node, so the root and the path of
 // any prefix of the leaves (the tree as it was after `count` insertions) cost
 // one hash per level instead of rehashing the leaves.

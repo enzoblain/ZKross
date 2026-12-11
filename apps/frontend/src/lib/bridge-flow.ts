@@ -1,6 +1,6 @@
 // A self-bridge (the sender also claims): deposit on the source pool,
 // bridge_out, wait for the root poster, bridge_in on the destination pool,
-// withdraw to a public address. Formats are SPEC.md's; the circuit inputs and
+// withdraw to a public address. Formats are docs/spec.md's; the circuit inputs and
 // proofs come from zkross-prover in the browser. Every step saves what it
 // creates before sending, so `runTransfer` resumes after a reload.
 // One note key, derived from the identity wallet chosen once (keys.ts), owns

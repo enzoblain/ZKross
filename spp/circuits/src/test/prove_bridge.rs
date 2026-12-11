@@ -1,4 +1,4 @@
-//! ZKross bridge circuits (`bridge_out`, `bridge_in`; SPEC.md B8).
+//! ZKross bridge circuits (`bridge_out`, `bridge_in`; docs/spec.md B8).
 //!
 //! Each valid case proves with the committed Groth16 keys and checks the
 //! public signal order. Each negative case changes exactly one thing in an
@@ -31,7 +31,7 @@ mod tests {
     const LEVELS: usize = 20;
     const TAG_BRIDGE: u64 = 0x07;
     const TAG_CLAIM: u64 = 0x08;
-    /// SPEC.md B2: Stellar testnet chain ID.
+    /// docs/spec.md B2: Stellar testnet chain ID.
     const STELLAR_TESTNET: u128 = 33_353_711_811_639_397_682;
     const SEPOLIA: u64 = 11_155_111;
 
@@ -65,7 +65,7 @@ mod tests {
         (d_priv, admin_public_key(d_priv))
     }
 
-    /// SPEC.md B3.
+    /// docs/spec.md B3.
     fn bridge_message(amount: Scalar, asset: Scalar, src: Scalar, dst: Scalar, pk: Scalar, secret: Scalar, deadline: Scalar) -> Scalar {
         let tag = Some(s(TAG_BRIDGE));
         let h1 = poseidon2_hash3(amount, asset, src, tag);
@@ -73,7 +73,7 @@ mod tests {
         poseidon2_hash3(h2, secret, deadline, tag)
     }
 
-    /// SPEC.md B4.
+    /// docs/spec.md B4.
     fn claim_nullifier(secret: Scalar) -> Scalar {
         poseidon2_hash2(secret, s(0), Some(s(TAG_CLAIM)))
     }
@@ -282,7 +282,7 @@ mod tests {
             Ok(inputs)
         }
 
-        /// SPEC.md B8 public signal order.
+        /// docs/spec.md B8 public signal order.
         fn expected_publics(&self) -> Result<Vec<Scalar>> {
             let case = TxCase::new(self.in_notes.clone(), self.change.clone());
             let exclude: Vec<usize> = self.in_notes.iter().map(|n| n.leaf_index).collect();
@@ -346,7 +346,11 @@ mod tests {
         let res = prove_and_verify_with_keys(&wasm, &r1cs, &c.inputs()?, &committed_keys("bridge_out")?)?;
         assert!(res.verified, "valid bridge_out proof must verify");
         assert_eq!(res.public_inputs.len(), 46);
-        assert_eq!(res.public_inputs, c.expected_publics()?, "public signals must follow SPEC.md B8");
+        assert_eq!(
+            res.public_inputs,
+            c.expected_publics()?,
+            "public signals must follow docs/spec.md B8"
+        );
         Ok(())
     }
 
@@ -366,7 +370,7 @@ mod tests {
         Ok(())
     }
 
-    /// SPEC.md B1: Ethereum side (scale 1) is valid too.
+    /// docs/spec.md B1: Ethereum side (scale 1) is valid too.
     #[test]
     fn bridge_out_valid_on_ethereum_with_scale_one() -> Result<()> {
         let mut c = out_case();
@@ -382,7 +386,7 @@ mod tests {
         Ok(())
     }
 
-    /// SPEC.md B1: taking the leftover stroops too (1 234 568 units = 12 345 680
+    /// docs/spec.md B1: taking the leftover stroops too (1 234 568 units = 12 345 680
     /// stroops > the 12 345 678 + 1 000 - 1 000 available after change) breaks
     /// the balance; the extra digit must stay in change.
     #[test]
@@ -485,7 +489,7 @@ mod tests {
         Ok(())
     }
 
-    /// A public chain ID that differs from the one inside C (PLAN.md: wrong
+    /// A public chain ID that differs from the one inside C (docs/history/hackathon/plan.md: wrong
     /// chain ID).
     #[test]
     fn bridge_out_rejects_a_wrong_chain_id() -> Result<()> {
@@ -514,7 +518,7 @@ mod tests {
         Ok(())
     }
 
-    /// Every GVK ciphertext output wire is constrained (PLAN.md: tampered
+    /// Every GVK ciphertext output wire is constrained (docs/history/hackathon/plan.md: tampered
     /// ciphertext). Wire 0 is the constant 1; wires 1..=30 are the outputs.
     #[test]
     fn bridge_out_rejects_any_tampered_ciphertext_wire() -> Result<()> {
@@ -526,7 +530,8 @@ mod tests {
     }
 
     /// A proof made with another admin key fails against the pool's key (the
-    /// contract supplies D; PLAN.md: ciphertext under a different admin key).
+    /// contract supplies D; docs/history/hackathon/plan.md: ciphertext under a
+    /// different admin key).
     #[test]
     fn bridge_out_proof_under_another_admin_key_fails_verification() -> Result<()> {
         let mut c = out_case();
@@ -911,7 +916,7 @@ mod tests {
         Ok(())
     }
 
-    /// SPEC.md B1: Ethereum -> Stellar claim on Stellar with scale 10.
+    /// docs/spec.md B1: Ethereum -> Stellar claim on Stellar with scale 10.
     #[test]
     fn bridge_in_valid_on_stellar_with_scale_ten() -> Result<()> {
         let mut c = in_case();
@@ -995,8 +1000,9 @@ mod tests {
         Ok(())
     }
 
-    /// The leaf was built for another destination chain (PLAN.md: wrong chain
-    /// ID); the root and path are for that leaf.
+    /// The leaf was built for another destination chain
+    /// (docs/history/hackathon/plan.md: wrong chain ID); the root and path are
+    /// for that leaf.
     #[test]
     fn bridge_in_rejects_a_message_for_another_chain() -> Result<()> {
         let mut c = in_case();
@@ -1077,8 +1083,8 @@ mod tests {
         Ok(())
     }
 
-    /// C-7 (I25): the circuit's claim nullifier is SPEC.md B4's,
-    /// `P2(claim_secret, 0; 0x08)`, on the first SPEC.md vector; one with a
+    /// C-7 (I25): the circuit's claim nullifier is docs/spec.md B4's,
+    /// `P2(claim_secret, 0; 0x08)`, on the first docs/spec.md vector; one with a
     /// second input of 1 is refused.
     #[test]
     fn bridge_in_claim_nullifier_matches_spec_vector() -> Result<()> {
@@ -1125,7 +1131,7 @@ mod tests {
         Scalar::from_be_bytes_mod_order(&bytes)
     }
 
-    /// SPEC.md vectors (contracts/ethereum/test/fixtures/spec_vectors.json):
+    /// docs/spec.md vectors (contracts/ethereum/test/fixtures/spec_vectors.json):
     /// C, the claim nullifier and the refund commitment as these tests (and so
     /// the circuits) compute them.
     #[test]

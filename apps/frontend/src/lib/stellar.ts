@@ -157,14 +157,14 @@ export function noteLeaves(events: PoolEvent[]): Hex[] {
 
 const eventBytes = (v: unknown): Hex => bytesHex(v instanceof Uint8Array ? v : new Uint8Array(v as ArrayLike<number>))
 
-/** Notes with their encrypted outputs (SPEC.md B10), for recovery. */
+/** Notes with their encrypted outputs (docs/spec.md B10), for recovery. */
 export function publishedNotes(events: PoolEvent[]) {
   return events
     .filter((e) => e.name === 'new_commitment_event')
     .map((e) => ({ index: Number(e.data.index), commitment: hex32(e.topics[1] as bigint), data: eventBytes(e.data.encrypted_output) }))
 }
 
-/** Bridge outs with their encrypted payloads (SPEC.md B10), for recovery. */
+/** Bridge outs with their encrypted payloads (docs/spec.md B10), for recovery. */
 export function publishedBridgeOuts(events: PoolEvent[]) {
   return events
     .filter((e) => e.name === 'bridge_out_event')
@@ -177,7 +177,7 @@ export function publishedBridgeOuts(events: PoolEvent[]) {
     }))
 }
 
-/** Outbox leaves (pairs (C, 0), SPEC.md B6), from BridgeOutEvent. */
+/** Outbox leaves (pairs (C, 0), docs/spec.md B6), from BridgeOutEvent. */
 export function outboxLeaves(events: PoolEvent[]): Hex[] {
   const leaves: Hex[] = []
   for (const e of events) {
@@ -190,7 +190,7 @@ export function outboxLeaves(events: PoolEvent[]): Hex[] {
   return leaves
 }
 
-/** Total USDC (stroops) the admin added as liquidity (SPEC.md B14). */
+/** Total USDC (stroops) the admin added as liquidity (docs/spec.md B14). */
 export const liquidityAdded = (events: PoolEvent[]) =>
   events
     .filter((e) => e.name === 'liquidity_added_event')

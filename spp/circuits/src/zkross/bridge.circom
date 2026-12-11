@@ -1,5 +1,5 @@
 pragma circom 2.2.2;
-// ZKross bridge circuits (SPEC.md B3, B4, B7, B8), built from SPP's templates.
+// ZKross bridge circuits (docs/spec.md B3, B4, B7, B8), built from SPP's templates.
 
 include "../policyTransaction.circom";
 include "../globalViewKey.circom";
@@ -7,7 +7,7 @@ include "../merkleProof.circom";
 include "../poseidon2/poseidon2_hash.circom";
 include "../circomlib/circuits/bitify.circom";
 
-// SPEC.md B3: C = P3(P3(P3(amount, asset_id, src_chain; 0x07), dst_chain,
+// docs/spec.md B3: C = P3(P3(P3(amount, asset_id, src_chain; 0x07), dst_chain,
 // recipient_pk; 0x07), claim_secret, deadline_bucket; 0x07).
 template BridgeMessage() {
     signal input amount;
@@ -40,7 +40,7 @@ template BridgeMessage() {
     out <== h3.out;
 }
 
-// SPEC.md B1: the bridged amount fits 64 bits and the scale is 1 or 10.
+// docs/spec.md B1: the bridged amount fits 64 bits and the scale is 1 or 10.
 template BridgeAmount() {
     signal input amount;
     signal input scale;
@@ -56,7 +56,7 @@ template BridgeAmount() {
 // The value balance comes from SPP's transaction core with
 // publicAmount = -(amount * scale): in0 + in1 = out0 + out1 + amount * scale.
 template BridgeOut(nIns, nOuts, levels) {
-    /** PUBLIC INPUTS, in the order of SPEC.md B8 **/
+    /** PUBLIC INPUTS, in the order of docs/spec.md B8 **/
     signal input D[2];
     signal input nonce;
     signal input root;
@@ -182,7 +182,7 @@ template BridgeOut(nIns, nOuts, levels) {
 // Claims C from the paired chain's outbox and creates 2 notes for its
 // recipient worth amount * scale in total.
 template BridgeIn(nOuts, levels) {
-    /** PUBLIC INPUTS, in the order of SPEC.md B8 **/
+    /** PUBLIC INPUTS, in the order of docs/spec.md B8 **/
     signal input D[2];
     signal input nonce;
     signal input remoteRoot;

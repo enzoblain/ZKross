@@ -1,4 +1,4 @@
-//! ZKross bridge functions on Stellar (SPEC.md Part B), the same cases as the
+//! ZKross bridge functions on Stellar (docs/spec.md Part B), the same cases as the
 //! Ethereum suite (contracts/ethereum/test/ShieldedPoolBridge.t.sol).
 //!
 //! `StrictVerifier` accepts a proof only with the exact public inputs a test
@@ -58,7 +58,7 @@ impl StrictVerifier {
 // ========== Fixture ==========
 
 pub(crate) const SEPOLIA: u32 = 11_155_111;
-/// SPEC.md B2: chain_id of Stellar testnet.
+/// docs/spec.md B2: chain_id of Stellar testnet.
 pub(crate) const STELLAR_TESTNET: u128 = 33_353_711_811_639_397_682;
 pub(crate) const TESTNET_PASSPHRASE: &[u8] = b"Test SDF Network ; September 2015";
 pub(crate) const NOW: u64 = 1_760_000_000;
@@ -253,7 +253,7 @@ pub(crate) fn bytes_u256(env: &Env, b: &BytesN<32>) -> U256 {
     U256::from_be_bytes(env, &Bytes::from(b.clone()))
 }
 
-/// SPEC.md B8 `bridge_out` public signals, built independently.
+/// docs/spec.md B8 `bridge_out` public signals, built independently.
 pub(crate) fn out_inputs(env: &Env, p: &BridgeOutProof, q: &Pub) -> Vec<Bn254Fr> {
     let mut v = Vec::new(env);
     field_major(env, &mut v, &p.ciphertexts);
@@ -281,7 +281,7 @@ pub(crate) fn out_inputs(env: &Env, p: &BridgeOutProof, q: &Pub) -> Vec<Bn254Fr>
     v
 }
 
-/// SPEC.md B8 `bridge_in` public signals, built independently.
+/// docs/spec.md B8 `bridge_in` public signals, built independently.
 pub(crate) fn in_inputs(env: &Env, p: &BridgeInProof, q: &Pub) -> Vec<Bn254Fr> {
     let mut v = Vec::new(env);
     field_major(env, &mut v, &p.ciphertexts);
@@ -366,7 +366,7 @@ fn init_bridge_stores_the_config_and_the_chain_id_matches_spec() {
     assert_eq!(cfg.remote_chain_id, U256::from_u32(&c.env, SEPOLIA));
     assert_eq!(cfg.bridge_out_verifier, c.out_v);
     assert_eq!(cfg.bridge_in_verifier, c.in_v);
-    // SPEC.md B2, from the ledger's network ID.
+    // docs/spec.md B2, from the ledger's network ID.
     assert_eq!(c.pool.chain_id(), U256::from_u128(&c.env, STELLAR_TESTNET));
     assert_eq!(c.pool.outbox_next_index(), 0);
 }
@@ -532,7 +532,7 @@ fn add_liquidity_requires_the_admin() {
 
 // ========== bridge_out ==========
 
-/// The SPEC.md vector C (0x02c0...): the outbox root after inserting (C, 0)
+/// The docs/spec.md vector C (0x02c0...): the outbox root after inserting (C, 0)
 /// must be the vector's, which SPP's own tree and the Solidity tree give.
 #[test]
 fn bridge_out_spends_and_appends_to_the_outbox_like_spp_and_ethereum() {
@@ -1003,7 +1003,7 @@ fn attestations_must_be_canonical() {
     c.pool.refund(&msg, &BytesN::from_array(&c.env, &good));
 }
 
-/// SPEC.md B12 layout: "ZKROSS-ATTEST-v1" ‖ chain ‖ contract ID ‖ C ‖ status.
+/// docs/spec.md B12 layout: "ZKROSS-ATTEST-v1" ‖ chain ‖ contract ID ‖ C ‖ status.
 #[test]
 fn attestation_digest_layout() {
     let c = ctx();
@@ -1023,7 +1023,7 @@ fn attestation_digest_layout() {
     assert_eq!(c.pool.attestation_digest(&msg, &1), expected);
 }
 
-// ========== Decimal conversion (SPEC.md B1) ==========
+// ========== Decimal conversion (docs/spec.md B1) ==========
 
 /// Ethereum -> Stellar: 2 000 000 bridge units (2 USDC) become 20 000 000
 /// stroops. The contract supplies scale = 10 (strict mock), and the claimed
@@ -1084,7 +1084,7 @@ fn ethereum_to_stellar_amounts_withdraw_exactly_in_stroops() {
 
 /// Stellar -> Ethereum: bridge_out binds scale = 10, so the circuit spends
 /// exactly amount x 10 stroops and keeps the remainder in change (the
-/// circuit tests check the remainder; SPEC.md vector: 12 345 678 stroops ->
+/// circuit tests check the remainder; docs/spec.md vector: 12 345 678 stroops ->
 /// 1 234 567 units + 8 stroops change).
 #[test]
 fn stellar_to_ethereum_bridge_out_binds_scale_ten() {

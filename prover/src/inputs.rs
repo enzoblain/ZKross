@@ -1,5 +1,5 @@
 //! Circuit inputs for `policy_tx_2_2_gvk_T` (SPP's pool transact),
-//! `bridge_out` and `bridge_in` (SPEC.md B8).
+//! `bridge_out` and `bridge_in` (docs/spec.md B8).
 //!
 //! The witness input names below are the circuits' signal names: renaming one
 //! breaks proving against the deployed keys.
@@ -54,7 +54,7 @@ struct SpendRequest {
 struct TransactRequest {
     #[serde(flatten)]
     spend: SpendRequest,
-    /// `ext_amount` as a field element (SPEC.md A, "Public amount").
+    /// `ext_amount` as a field element (docs/spec.md A, "Public amount").
     public_amount: String,
 }
 
@@ -176,7 +176,7 @@ fn build_spend(req: &SpendRequest) -> Result<Spend> {
     let ext_data_hash = parse_field(&req.ext_data_hash)?;
     let mut m = Map::new();
     insert_decs(&mut m, "D", &parse_fields(&req.d)?);
-    // The nonce is the external-data hash, as in SPP (SPEC.md A, "Nonce").
+    // The nonce is the external-data hash, as in SPP (docs/spec.md A, "Nonce").
     insert_dec(&mut m, "nonce", &ext_data_hash);
     insert_dec(&mut m, "root", &root);
     insert_dec(&mut m, "extDataHash", &ext_data_hash);
@@ -232,7 +232,7 @@ pub fn build_transact(req: &str) -> Result<Value> {
 }
 
 /// Builds the inputs of `bridge_out`: spend two notes into two change notes
-/// and a bridge message `C` worth `amount × scale` (SPEC.md B1, B3, B7, B8).
+/// and a bridge message `C` worth `amount × scale` (docs/spec.md B1, B3, B7, B8).
 ///
 /// `req` has the fields of [`build_transact`] except `public_amount`, plus
 /// `amount` (bridge units), `scale`, `asset_id`, `src_chain`, `dst_chain`,
@@ -292,7 +292,7 @@ pub fn build_bridge_out(req: &str) -> Result<Value> {
 }
 
 /// Builds the inputs of `bridge_in`: claim a bridge message `C` from the
-/// remote outbox tree into two notes of the recipient (SPEC.md B4, B6, B8).
+/// remote outbox tree into two notes of the recipient (docs/spec.md B4, B6, B8).
 ///
 /// `req` is a JSON object: `levels`, `outbox_leaves` (the remote outbox tree
 /// in insertion order), `index` (the leaf of `C`), `d`, `ext_data_hash`,

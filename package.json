@@ -1,8 +1,7 @@
 {
   "name": "zkross",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Private USDC bridge between Stellar and Ethereum, auditable through a Global View Key (testnet only)",
   "scripts": {
     "test": "npm run test:frontend",
     "start": "bash scripts/dev.sh",
@@ -19,7 +18,6 @@
     "type": "git",
     "url": "git+https://github.com/enzoblain/ZKross.git"
   },
-  "keywords": [],
   "type": "commonjs",
   "bugs": {
     "url": "https://github.com/enzoblain/ZKross/issues"
@@ -28,10 +26,7 @@
   "private": true,
   "workspaces": [
     "apps/*",
-    "packages/*",
-    "services/indexer",
-    "services/prover",
-    "services/relayer"
+    "services/indexer"
   ],
   "license": "Apache-2.0"
 }

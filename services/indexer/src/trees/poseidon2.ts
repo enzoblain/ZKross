@@ -1,13 +1,12 @@
 // SPP's Poseidon2 Merkle node hash (`soroban_utils::poseidon2_compress`,
-// SPEC.md A: `compress(l, r) = perm_t2(l, r)[0] + l`) and the tree's zero
+// docs/spec.md A: `compress(l, r) = perm_t2(l, r)[0] + l`) and the tree's zero
 // hashes, in TypeScript. The round constants and zero hashes are read from
 // the vector file the Solidity port is generated from
 // (contracts/ethereum/test/fixtures/spp/poseidon2_vectors.json, taken out of
 // SPP's own code), so no constant is copied by hand; poseidon2.test.ts checks
 // the result against that file's vectors.
 //
-// Why not the `zkross-prover` WebAssembly module, as docs/indexer.md first
-// planned: it only exists after `scripts/build/stage-zk.sh` (a Rust and
+// Why not the `zkross-prover` WebAssembly module: it only exists after `scripts/build/stage-zk.sh` (a Rust and
 // wasm-bindgen build), which CI does not run, so the tree tests would be
 // skipped there. The trees only need `compress`, which is short.
 import fs from 'node:fs'

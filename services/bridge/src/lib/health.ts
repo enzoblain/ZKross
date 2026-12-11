@@ -1,7 +1,8 @@
 // Liveness of the looping services (root poster, refund attester). A loop
-// reports each round here; /health answers 503 once no round has succeeded for
-// three intervals, so a hung RPC call, a loop whose rounds all fail or a dead loop is noticed, not just a
-// dead process. Error messages are not exposed: they may quote an RPC URL.
+// reports each round here; /health answers 503 once no round has succeeded
+// for three intervals, so a hung RPC call, a loop whose rounds all fail or a
+// dead loop is noticed, not just a dead process. Error messages are not
+// exposed: they may quote an RPC URL.
 import http from "node:http";
 
 export type Heartbeat = {
@@ -56,6 +57,40 @@ export function heartbeat(name: string, intervalMs: number, clock: () => number 
  */
 export function untilNextRound(roundStart: number, intervalMs: number, now: number = Date.now()): number {
   return Math.max(0, roundStart + intervalMs - now);
+}
+
+/**
+ * Runs `round` every `intervalMs` (or once), reporting each round to a
+ * heartbeat named `name`; serves that heartbeat's `/health` on `healthPort`
+ * (loopback) when one is given and the loop is not a single round. A round
+ * returns how many of its items failed: any failure, or a throw, marks the
+ * round failed, and the loop goes on.
+ */
+export async function runRounds(o: {
+  name: string;
+  intervalMs: number;
+  round: () => Promise<number>;
+  once?: boolean;
+  healthPort?: number;
+  sleep?: (ms: number) => Promise<void>;
+  clock?: () => number;
+}): Promise<Heartbeat> {
+  const clock = o.clock ?? Date.now;
+  const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const hb = heartbeat(o.name, o.intervalMs, clock);
+  if (!o.once && o.healthPort !== undefined) serveHealth(hb, o.healthPort);
+  for (;;) {
+    const roundStart = clock();
+    try {
+      const failed = await o.round();
+      hb.beat(failed > 0 ? new Error(`${failed} item(s) failed`) : undefined);
+    } catch (e) {
+      console.error(`[${o.name}] ${(e as Error).message}`);
+      hb.beat(e);
+    }
+    if (o.once) return hb;
+    await sleep(untilNextRound(roundStart, o.intervalMs, clock()));
+  }
 }
 
 /** Heartbeats registered in this process (the relayer folds them into its own /health). */

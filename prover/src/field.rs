@@ -1,7 +1,7 @@
 //! Field-element and byte encodings shared by every request and result.
 //!
 //! Requests carry field elements as `0x` hex or decimal strings. Results write
-//! them as 32-byte big-endian `0x` hex (SPEC.md's wire format), except circuit
+//! them as 32-byte big-endian `0x` hex (docs/spec.md's wire format), except circuit
 //! inputs, which are decimal strings because that is what SPP's witness
 //! calculator reads.
 

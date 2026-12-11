@@ -60,7 +60,7 @@ struct BridgeMessageRequest {
     deadline_bucket: String,
 }
 
-/// A bridge message `C` and its claim nullifier (SPEC.md B3, B4):
+/// A bridge message `C` and its claim nullifier (docs/spec.md B3, B4):
 /// `{bridge_message, claim_nullifier}`.
 ///
 /// `req` is `{amount, asset_id, src_chain, dst_chain, recipient_pk,

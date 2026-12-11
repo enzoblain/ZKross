@@ -1,7 +1,7 @@
 //! zkross-prover: circuit inputs, hashes and Groth16 proofs for ZKross.
 //!
 //! Every hash is SPP's Poseidon2 in SPP's style and every format follows
-//! SPEC.md, so the results match the circuits and contracts deployed on both
+//! docs/spec.md, so the results match the circuits and contracts deployed on both
 //! chains. Proofs come from SPP's own witness calculator and Groth16 prover.
 //!
 //! The API takes and returns JSON (and circuit files as bytes) and does no
@@ -35,7 +35,7 @@ fn parse_request<T: DeserializeOwned>(json: &str) -> Result<T> {
 
 #[cfg(test)]
 mod tests {
-    /// SPEC.md's shared test vectors, also checked by the circuits and both
+    /// docs/spec.md's shared test vectors, also checked by the circuits and both
     /// chains' contracts.
     pub(crate) fn spec_vectors() -> serde_json::Value {
         serde_json::from_str(include_str!(

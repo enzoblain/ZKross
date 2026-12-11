@@ -79,7 +79,7 @@ const prove = (built) =>
 const token = cast('compute-address', '--nonce', '0', DEPLOYER).split(' ').pop();
 const pool = cast('compute-address', '--nonce', '1', DEPLOYER).split(' ').pop();
 
-/** ShieldedPool.hashBridgeOutExtData / hashBridgeInExtData (SPEC.md B11). */
+/** ShieldedPool.hashBridgeOutExtData / hashBridgeInExtData (docs/spec.md B11). */
 function extHash(tag, bytes) {
   const types = `f(string,uint256,address,address${',bytes'.repeat(bytes.length)})`;
   const enc = cast('abi-encode', types, tag, CHAIN_ID.toString(), pool, token, ...bytes);

@@ -1,4 +1,4 @@
-//! Note delivery (SPEC.md A "Note delivery", B10): payloads only the
+//! Note delivery (docs/spec.md A "Note delivery", B10): payloads only the
 //! recipient can open, so a recipient learns the notes sent to them.
 //!
 //! X25519-XSalsa20-Poly1305 exactly as SPP's SDK (`zk/encryption.rs`): a

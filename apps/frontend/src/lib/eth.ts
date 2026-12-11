@@ -133,7 +133,7 @@ export async function noteLeaves(): Promise<Hex[]> {
   return leaves
 }
 
-/** Notes with their encrypted outputs (SPEC.md B10), for recovery. */
+/** Notes with their encrypted outputs (docs/spec.md B10), for recovery. */
 export async function publishedNotes(fromBlock?: bigint) {
   return (await poolLogs('NewCommitment', fromBlock)).map((log) => {
     const { index, commitment, encryptedOutput } = log.args as { index: number; commitment: bigint; encryptedOutput: Hex }
@@ -141,7 +141,7 @@ export async function publishedNotes(fromBlock?: bigint) {
   })
 }
 
-/** Bridge outs with their encrypted payloads (SPEC.md B10), for recovery. */
+/** Bridge outs with their encrypted payloads (docs/spec.md B10), for recovery. */
 export async function publishedBridgeOuts(fromBlock?: bigint) {
   return (await poolLogs('BridgeOut', fromBlock)).map((log) => {
     const a = log.args as { bridgeMessage: bigint; deadlineBucket: bigint; refundCommitment: bigint; encryptedRefund: Hex; encryptedBridgeMessage: Hex }
@@ -149,7 +149,7 @@ export async function publishedBridgeOuts(fromBlock?: bigint) {
   })
 }
 
-/** Outbox leaves (pairs (C, 0), SPEC.md B6) in index order. */
+/** Outbox leaves (pairs (C, 0), docs/spec.md B6) in index order. */
 export async function outboxLeaves(): Promise<Hex[]> {
   const leaves: Hex[] = []
   for (const log of await poolLogs('BridgeOut')) {
@@ -160,7 +160,7 @@ export async function outboxLeaves(): Promise<Hex[]> {
   return leaves
 }
 
-/** Total USDC the admin added as liquidity (SPEC.md B14). */
+/** Total USDC the admin added as liquidity (docs/spec.md B14). */
 export async function liquidityAdded(): Promise<bigint> {
   let total = 0n
   for (const log of await poolLogs('LiquidityAdded')) total += (log.args as { amount: bigint }).amount

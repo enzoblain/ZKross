@@ -2,9 +2,9 @@
 
 How the public beta is deployed from `main` (roadmap task 3.1): the site on
 Cloudflare Pages, the services on the VM, and where the indexer's public API
-URL comes from. Setting up a VM or a Pages project by hand is described in the
-README, *Deploying for free*; this page covers what GitHub Actions does on
-every push to `main` and what it needs.
+URL comes from: what GitHub Actions does on every push to `main` and what it
+needs. Setting up a VM or a Pages project by hand, for the beta or for your
+own copy, is in [Hosting your own copy](#hosting-your-own-copy).
 
 ## Topology
 
@@ -91,3 +91,56 @@ fixed address, so the indexer can move without touching the workflows:
    `services/indexer/data/indexer.sqlite`) skips the first backfill. Set
    `VITE_INDEXER_URL=https://<relayer host>/indexer` and redeploy the site;
    from then on *Deploy service* restarts the indexer on every relevant push.
+
+## Hosting your own copy
+
+The contracts already run on the testnets. Two parts need hosting: the
+**site** (static files) and the **bridge service** (a process that runs
+continuously, holds testnet keys and serves the relayer over HTTPS). Both fit
+in free plans; check each provider's current terms, as free tiers change.
+
+| Part | Where (free) | Why |
+| --- | --- | --- |
+| Site | [Cloudflare Pages](https://pages.cloudflare.com) | Static hosting, unlimited bandwidth, files up to 25 MiB (ours: 14 MB max), serves `.wasm` correctly |
+| Bridge service | [Oracle Cloud Always Free](https://www.oracle.com/cloud/free/) VM | A real Linux VM with no time limit |
+| | or an [AWS](https://aws.amazon.com/free/) / Google Cloud free-tier VM | AWS's free offer for new accounts is time-limited credits |
+| | or your own machine | Fine for a live demo, as long as it stays on |
+
+Hosts that put free services to sleep do not work for the bridge service:
+while it sleeps, no root is posted and transfers wait.
+
+**1. The bridge service, on an Ubuntu VM** (22.04 or later, x86_64 or arm64)
+
+```sh
+git clone https://github.com/enzoblain/ZKross.git && cd ZKross   # main
+# from your machine: scp .env <vm>:ZKross/.env
+bash scripts/deploy/server-setup.sh https://zkross.pages.dev
+```
+
+It installs Node.js, the Stellar CLI and Caddy, imports the service's
+Stellar identities from `.env`, starts the service under systemd (restarted
+on failure and at boot), and serves the relayer over HTTPS at
+`https://<public IP>.sslip.io` (no domain needed; pass your own domain as a
+second argument). Open ports 80 and 443 in the cloud firewall (Oracle: the
+VCN security list; AWS: the security group). The server needs only the
+service's keys: the pool admin's Stellar key never has to be on it. Logs:
+`journalctl -u zkross-bridge -f`.
+
+**2. The site, on Cloudflare Pages** (from your machine)
+
+```sh
+VITE_RELAYER_URL=https://<public IP>.sslip.io bash scripts/deploy/site.sh
+```
+
+It stages the prover if needed, builds the site with the relayer's address,
+and uploads it with Cloudflare's `wrangler` (it asks you to log in the first
+time and creates the `zkross` project). If the site's final address differs
+from the one given to `server-setup.sh`, update `ZKROSS_RELAYER_ORIGINS` in the
+server's `.env` and run `sudo systemctl restart zkross-bridge`.
+
+To build the site by hand: `cd apps/frontend && npm run build` writes a plain
+static site to `dist/` (about 55 MB with `zk/`). Serve `.wasm` as
+`application/wasm`; for a sub-path, build with `npm run build -- --base=/path/`.
+
+**3. The pools.** `scripts/testnet/deploy-stellar.sh` and
+`scripts/testnet/deploy-sepolia.sh` deploy them and update `deployments.json`.

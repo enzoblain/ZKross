@@ -6,7 +6,7 @@ import {MerkleZeroHashes} from "./MerkleZeroHashes.sol";
 
 /// @title Fixed-depth Merkle tree with root history, as a storage library.
 /// @notice Port of SPP's `pool-core::merkle_with_history` (pinned SPP commit in
-/// VERSIONS.md): leaves are inserted two at a time, nodes are
+/// docs/versions.md): leaves are inserted two at a time, nodes are
 /// `Poseidon2.compress(left, right)`, and the last `ROOT_HISTORY_SIZE` roots
 /// stay valid. A library over a storage struct so one contract can hold
 /// several trees (the note tree and the bridge outbox).

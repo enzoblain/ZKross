@@ -16,7 +16,7 @@ use crate::field::{bytes_hex, field_hex};
 ///
 /// Returns `{proof, words, public_signals}`: SPP's 256-byte uncompressed proof
 /// as `0x` hex, the same bytes as eight 32-byte words (the EVM verifier's
-/// calldata, SPEC.md A "Proof"), and the public signals as 32-byte `0x` hex.
+/// calldata, docs/spec.md A "Proof"), and the public signals as 32-byte `0x` hex.
 ///
 /// # Errors
 /// On malformed JSON or circuit files, or when the proof does not verify.
