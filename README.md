@@ -503,6 +503,10 @@ An experimental Circle CCTP track is kept apart on the
 [`cctp-experimental`](https://github.com/enzoblain/ZKross/tree/cctp-experimental)
 branch.
 
+`examples/groth16-soroban/` is also published as its own repository,
+[enzoblain/Groth16-Soroban](https://github.com/enzoblain/Groth16-Soroban), with its own CI:
+start there to verify a Groth16 proof on Soroban without the rest of ZKross.
+
 ## Team and acknowledgements
 
 Built at HackMeridian by:

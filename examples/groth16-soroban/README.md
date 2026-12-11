@@ -9,6 +9,10 @@ It is extracted from [ZKross](../../README.md), which verifies Groth16 proofs on
 for a private USDC bridge. **Testnet only**: the keys come from a single-party setup, so
 whoever ran it could forge proofs.
 
+It is also published on its own, with its own CI, as
+[enzoblain/Groth16-Soroban](https://github.com/enzoblain/Groth16-Soroban). That repository
+is the one to clone; this folder is the copy ZKross tests in its own CI.
+
 ## What it proves
 
 `circuit/multiplier.circom`: "I know `a` and `b`, both below 2⁶⁴ and neither equal to 1,
