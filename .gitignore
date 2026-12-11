@@ -19,6 +19,6 @@ cache/
 /contracts/ethereum/broadcast/**/31337/
 /deploy-out/
 
-# Browser prover and circuit files, staged by scripts/build/sync-frontend.sh
+# Browser prover and circuit files, staged by scripts/build/stage-zk.sh
 /apps/frontend/public/zk/
 /services/indexer/data/
