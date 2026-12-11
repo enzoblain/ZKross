@@ -139,6 +139,8 @@ stuck.
 
 ## Using the app
 
+Step-by-step with screenshots: [`docs/user-guide.md`](docs/user-guide.md).
+
 You need **MetaMask** on Sepolia and/or **Freighter** on Stellar testnet, and
 some testnet USDC from [Circle's faucet](https://faucet.circle.com) (20 USDC
 every 2 hours per address and chain). Stellar accounts need a USDC trustline.
