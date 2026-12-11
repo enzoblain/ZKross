@@ -43,9 +43,17 @@ async function patiently<T>(fn: () => Promise<T>, pause = 1000): Promise<T> {
   }
 }
 
+/** The live Sepolia client, over viem's JSON-RPC transport. */
 export function viemClient(o: { rpcUrl: string; pool: string; usdc: string; pause?: number }): EthClient {
   const rpc = createPublicClient({ chain: sepolia, transport: http(o.rpcUrl, { retryCount: 1, timeout: REQUEST_TIMEOUT_MS }) })
-  const client = new Proxy(rpc, { get: (t, k) => (typeof t[k as keyof typeof t] === 'function' ? (...a: unknown[]) => patiently(() => (t[k as keyof typeof t] as (...x: unknown[]) => Promise<unknown>)(...a)) : t[k as keyof typeof t]) }) as typeof rpc
+  // Every method of the client goes through `patiently`, so no call site can forget the rate-limit retry.
+  const client = new Proxy(rpc, {
+    get(target, key) {
+      const member = target[key as keyof typeof target]
+      if (typeof member !== 'function') return member
+      return (...args: unknown[]) => patiently(() => (member as (...x: unknown[]) => Promise<unknown>).apply(target, args))
+    },
+  }) as typeof rpc
   const pool = o.pool as `0x${string}`
   return {
     head: async () => Number(await client.getBlockNumber()),

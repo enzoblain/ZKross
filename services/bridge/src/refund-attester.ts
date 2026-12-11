@@ -20,21 +20,36 @@ import { sepolia } from "viem/chains";
 import { SEPOLIA_CHAIN_ID, SEPOLIA_RPC, STELLAR_CHAIN_ID, deployments, env, links, need } from "./lib/config.ts";
 import { poolAbi } from "./lib/eth.ts";
 import { Indexer, type IndexedBridgeOut, type IndexerChain } from "./lib/indexer.ts";
-import { heartbeat, serveHealth, untilNextRound } from "./lib/health.ts";
+import { runRounds } from "./lib/health.ts";
 import * as zk from "./lib/prover.ts";
 import * as stellar from "./lib/stellar.ts";
 
 const S = deployments.stellarTestnet.zkross;
 const E = deployments.sepolia.zkross;
 const pub = createPublicClient({ chain: sepolia, transport: http(SEPOLIA_RPC) });
+
+/** Seconds after a message's deadline before it may be settled (SPEC.md B5). */
 export const GRACE = 3600n;
+/** Seconds per deadline bucket: a bucket is an hour number (SPEC.md B5). */
+const BUCKET = 3600n;
+/** `PendingMessage.status` of a message neither finalized nor refunded. */
+const PENDING = 1;
+/** The status byte an attestation signs (SPEC.md B12). */
+const ATTESTED = { notClaimed: 1, claimed: 2 } as const;
+/** SPEC.md B2: USDC is asset 1 on both pools. */
+const USDC_ASSET_ID = "1";
 
 export type Chain = "stellar" | "sepolia";
+/** A bridge message as the attester sees it: its source chain, C, deadline bucket and GVK ciphertext. */
 export type Message = { chain: Chain; c: bigint; deadline: bigint; ct: zk.Ct };
 export type Settled = { chain: string; c: string; status: "finalized" | "refunded"; tx: string };
 export type Failed = { chain: string; c: string; error: string };
 
-const indexerChain = (c: Chain): IndexerChain => (c === "stellar" ? "stellar" : "ethereum");
+/** The indexer's name for a chain. */
+export const indexerChain = (c: Chain): IndexerChain => (c === "stellar" ? "stellar" : "ethereum");
+
+/** The first second at which a message's deadline has passed. */
+const deadlineSeconds = (m: Message) => m.deadline * BUCKET;
 
 /** An indexed bridge out as a message, or null when it has no GVK ciphertext. */
 export function messageOf(chain: Chain, b: IndexedBridgeOut): Message | null {
@@ -44,7 +59,7 @@ export function messageOf(chain: Chain, b: IndexedBridgeOut): Message | null {
     chain,
     c: BigInt(b.bridgeMessage),
     deadline: BigInt(b.deadlineBucket),
-    ct: { r: { x: stellar.hex32(g.rx), y: stellar.hex32(g.ry) }, c1: stellar.hex32(g.c1), c2: stellar.hex32(g.c2), c3: stellar.hex32(g.c3) },
+    ct: { r: { x: zk.hex32(g.rx), y: zk.hex32(g.ry) }, c1: zk.hex32(g.c1), c2: zk.hex32(g.c2), c3: zk.hex32(g.c3) },
   };
 }
 
@@ -73,7 +88,7 @@ export async function due(deps: Pick<AttesterDeps, "indexer" | "now">, chains: C
     for (const b of await deps.indexer.bridgeOuts(indexerChain(chain))) {
       if (b.settlement !== null) continue;
       const m = messageOf(chain, b);
-      if (m && now >= m.deadline * 3600n + GRACE) out.push(m);
+      if (m && now >= deadlineSeconds(m) + GRACE) out.push(m);
     }
   return out;
 }
@@ -96,7 +111,7 @@ export async function round(deps: AttesterDeps = liveDeps()): Promise<{ settled:
   return { settled, failed };
 }
 
-// ---------- The live chains ----------
+// The live chains.
 
 /** The claim nullifier of a message, from its GVK ciphertext decrypted with the admin key. */
 export function claimNullifierOf(m: Message): bigint {
@@ -105,7 +120,7 @@ export function claimNullifierOf(m: Message): bigint {
   const dst = m.chain === "stellar" ? SEPOLIA_CHAIN_ID : STELLAR_CHAIN_ID;
   const r = zk.bridgeMessage({
     amount: n.amount,
-    asset_id: "1",
+    asset_id: USDC_ASSET_ID,
     src_chain: src.toString(),
     dst_chain: dst.toString(),
     recipient_pk: n.pk,
@@ -124,7 +139,7 @@ export async function sepoliaClaimed(
   cn: bigint,
 ): Promise<boolean | null> {
   const block = await client.getBlock({ blockTag: "finalized" });
-  if (block.timestamp < m.deadline * 3600n) return null;
+  if (block.timestamp < deadlineSeconds(m)) return null;
   return (await client.readContract({ address: pool, abi: poolAbi, functionName: "isClaimed", args: [cn], blockNumber: block.number })) as boolean;
 }
 
@@ -135,9 +150,9 @@ function liveChains(): Chains {
   const attester = () => need("ZKROSS_ATTESTER_KEY") as `0x${string}`;
   return {
     async isPending(m) {
-      if (m.chain === "stellar") return stellar.view(S.pool, "get_pending_message", { bridge_message: m.c.toString() })?.status === 1;
+      if (m.chain === "stellar") return stellar.view(S.pool, "get_pending_message", { bridge_message: m.c.toString() })?.status === PENDING;
       const p: any = await pub.readContract({ address: E.pool as Address, abi: poolAbi, functionName: "getPendingMessage", args: [m.c] });
-      return Number(p.status) === 1;
+      return Number(p.status) === PENDING;
     },
     async claimed(m, cn) {
       // A Stellar message is claimed on Sepolia, and the other way round. Stellar ledgers are final when closed.
@@ -145,7 +160,7 @@ function liveChains(): Chains {
       return stellar.view(S.pool, "is_claimed", { claim_nullifier: cn.toString() }) === true;
     },
     async settle(m, isClaimed) {
-      const status = isClaimed ? 2 : 1;
+      const status = isClaimed ? ATTESTED.claimed : ATTESTED.notClaimed;
       const fn = isClaimed ? "finalize" : "refund";
       if (m.chain === "stellar") {
         const digest = stellar.view(S.pool, "attestation_digest", { bridge_message: m.c.toString(), status });
@@ -164,29 +179,23 @@ function liveChains(): Chains {
   };
 }
 
+/** The attester's dependencies on the live indexer and chains. */
 export function liveDeps(): AttesterDeps {
   return { indexer: new Indexer(), chains: liveChains(), claimNullifierOf, now: () => BigInt(Math.floor(Date.now() / 1000)) };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const once = process.argv.includes("--once");
-  const interval = Number(env.ZKROSS_ATTEST_INTERVAL ?? 300) * 1000;
-  // Liveness on ZKROSS_ATTESTER_HEALTH_PORT (loopback), when that is set.
-  const hb = heartbeat("refund-attester", interval);
-  if (!once && env.ZKROSS_ATTESTER_HEALTH_PORT) serveHealth(hb, Number(env.ZKROSS_ATTESTER_HEALTH_PORT));
-  for (;;) {
-    const roundStart = Date.now();
-    try {
+  await runRounds({
+    name: "refund-attester",
+    intervalMs: Number(env.ZKROSS_ATTEST_INTERVAL ?? 300) * 1000,
+    once: process.argv.includes("--once"),
+    healthPort: env.ZKROSS_ATTESTER_HEALTH_PORT ? Number(env.ZKROSS_ATTESTER_HEALTH_PORT) : undefined,
+    round: async () => {
       const { settled, failed } = await round();
       for (const s of settled) console.log(`[refund-attester] ${s.chain} ${s.status} ${s.c}: ${s.tx}`);
       for (const f of failed) console.error(`[refund-attester] ${f.chain} ${f.c}: ${f.error}`);
-      // A round where a settlement failed (account out of funds, RPC down) counts as failed.
-      hb.beat(failed.length > 0 ? new Error(`${failed.length} settlement(s) failed`) : undefined);
-    } catch (e) {
-      console.error(`[refund-attester] ${(e as Error).message}`);
-      hb.beat(e);
-    }
-    if (once) break;
-    await new Promise((r) => setTimeout(r, untilNextRound(roundStart, interval)));
-  }
+      // A settlement that failed (account out of funds, RPC down) fails the round.
+      return failed.length;
+    },
+  });
 }

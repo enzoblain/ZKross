@@ -3,14 +3,14 @@
 // claims. It only calls our two pools (deployments.json), only these
 // functions: transact without a deposit (public amount <= 0), bridge_out /
 // bridgeOut, bridge_in / bridgeIn. Every call is simulated first and refused
-// above a gas / fee cap. Fee: 0 on testnet (the data formats are unchanged).
+// above a gas / fee cap. The relayer charges no commission on testnet.
 // Keys come from .env only (STELLAR relayer identity and STELLAR_RELAYER_SECRET,
 // SEPOLIA_RELAYER_KEY). Logs never pair a client IP with a transaction.
 //
 //   POST /relay        { chain, pool, fn, args }  -> { hash }
 //   GET  /status/:hash                            -> { chain, hash, status }
 import http from "node:http";
-import { Keypair, TransactionBuilder, rpc } from "@stellar/stellar-sdk";
+import { Keypair, Transaction, TransactionBuilder, rpc } from "@stellar/stellar-sdk";
 import { type Address, type Hash, createPublicClient, createWalletClient, http as viemHttp } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
@@ -37,12 +37,13 @@ const RATE_PER_MINUTE = Number(env.ZKROSS_RELAYER_RATE ?? 12);
  * X-Forwarded-For entry, the one the proxy appended (earlier ones are written by the client). */
 const TRUST_PROXY = env.ZKROSS_RELAYER_TRUST_PROXY === "1";
 const MAX_BODY = 256 * 1024;
-/** The relayer's commission: 0 on testnet. */
+/** The relayer's commission, reported to clients: 0 on testnet. */
 export const FEE = 0n;
 
 const STELLAR_FNS = new Set(["transact", "bridge_out", "bridge_in"]);
 const ETH_FNS = new Set(["transact", "bridgeOut", "bridgeIn"]);
 
+/** A request the relayer turns down; `status` is the HTTP code (the message is safe to show the client). */
 class Refused extends Error {
   status: number;
   constructor(message: string, status = 400) {
@@ -103,7 +104,8 @@ function revive(v: unknown): unknown {
   return v;
 }
 
-// ---------- Senders (one queue per chain, so nonces never collide) ----------
+// Senders: one queue per chain, so the relayer account's nonces (Sepolia)
+// and sequence numbers (Stellar) never collide.
 
 const queues: Record<string, Promise<unknown>> = {};
 function queued<T>(chain: string, f: () => Promise<T>): Promise<T> {
@@ -124,6 +126,7 @@ async function relayStellar(r: RelayRequest): Promise<string> {
     throw new Refused(`could not encode the call: ${e.message.split("\n").slice(-3).join(" ")}`);
   });
   const tx = TransactionBuilder.fromXDR(unsigned, STELLAR_PASSPHRASE);
+  if (!(tx instanceof Transaction)) throw new Refused("could not encode the call: unexpected fee-bump transaction");
   const sim = await stellar.rpcServer.simulateTransaction(tx);
   if (!rpc.Api.isSimulationSuccess(sim)) throw new Refused(`simulation failed: ${(sim as rpc.Api.SimulateTransactionErrorResponse).error}`);
   const builder = rpc.assembleTransaction(tx, sim);
@@ -147,8 +150,10 @@ async function relaySepolia(r: RelayRequest): Promise<string> {
   }
   const gas = await pub.estimateContractGas(call);
   if (gas > MAX_GAS) throw new Refused(`gas ${gas} is above the cap`);
+  // 20% above the estimate for state that changes before inclusion, never above the cap.
+  const padded = (gas * 12n) / 10n;
   const wallet = createWalletClient({ account, chain: sepolia, transport: viemHttp(SEPOLIA_RPC) });
-  return wallet.writeContract({ ...call, gas: (gas * 12n) / 10n > MAX_GAS ? MAX_GAS : (gas * 12n) / 10n });
+  return wallet.writeContract({ ...call, gas: padded > MAX_GAS ? MAX_GAS : padded });
 }
 
 /** The relayer's public addresses (what appears on-chain as the sender). */
@@ -178,10 +183,12 @@ export function health(): { status: number; body: Record<string, unknown> } {
   return { status: ok ? 200 : 503, body };
 }
 
+/** Sends a validated request from the relayer's account on its chain; returns the transaction hash. */
 export async function relay(r: RelayRequest): Promise<string> {
   return queued(r.chain, () => (r.chain === "stellar" ? relayStellar(r) : relaySepolia(r)));
 }
 
+/** A relayed transaction's status, from its hash's form: 0x-prefixed is Sepolia, bare hex is Stellar. */
 export async function status(hash: string): Promise<{ chain: string; hash: string; status: "pending" | "success" | "failed" }> {
   if (/^0x[0-9a-fA-F]{64}$/.test(hash)) {
     const receipt = await pub.getTransactionReceipt({ hash: hash as Hash }).catch(() => null);
@@ -195,7 +202,7 @@ export async function status(hash: string): Promise<{ chain: string; hash: strin
   throw new Refused("not a transaction hash");
 }
 
-// ---------- HTTP ----------
+// HTTP.
 
 /** The client address a trusted proxy forwarded: the last X-Forwarded-For entry. */
 export function clientIp(header: string | string[] | undefined): string {
@@ -203,6 +210,7 @@ export function clientIp(header: string | string[] | undefined): string {
   return list.split(",").at(-1)?.trim() ?? "";
 }
 
+/** Requests per client in the current one-minute window. */
 const hits = new Map<string, { count: number; since: number }>();
 function limited(ip: string): boolean {
   const now = Date.now();
@@ -244,6 +252,7 @@ async function readBody(req: http.IncomingMessage): Promise<unknown> {
   }
 }
 
+/** Serves the relayer's HTTP API on ZKROSS_RELAYER_HOST and `port`. */
 export function startRelayer(port = PORT) {
   if (!ETH_POOL) console.warn("[relayer] no Sepolia pool in deployments.json: only Stellar is relayed");
   const server = http.createServer(async (req, res) => {

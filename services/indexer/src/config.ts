@@ -43,7 +43,7 @@ export type ApiSettings = {
   origins: string[]
   /** Requests per minute per IP. */
   ratePerMinute: number
-  /** Behind a proxy or tunnel: rate-limit by the first `X-Forwarded-For` address. */
+  /** Behind a proxy or tunnel: rate-limit by the last `X-Forwarded-For` address, the one the proxy appended. */
   trustProxy: boolean
 }
 

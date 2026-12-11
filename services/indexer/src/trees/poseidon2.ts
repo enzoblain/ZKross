@@ -6,8 +6,7 @@
 // SPP's own code), so no constant is copied by hand; poseidon2.test.ts checks
 // the result against that file's vectors.
 //
-// Why not the `zkross-prover` WebAssembly module, as docs/indexer.md first
-// planned: it only exists after `scripts/build/stage-zk.sh` (a Rust and
+// Why not the `zkross-prover` WebAssembly module: it only exists after `scripts/build/stage-zk.sh` (a Rust and
 // wasm-bindgen build), which CI does not run, so the tree tests would be
 // skipped there. The trees only need `compress`, which is short.
 import fs from 'node:fs'
