@@ -8,9 +8,9 @@ import {
   Keypair,
   Networks,
   TransactionBuilder,
+  nativeToScVal,
   rpc,
   scValToNative,
-  nativeToScVal,
 } from '@stellar/stellar-sdk';
 import {
   getNetworkDetails,
@@ -22,6 +22,7 @@ import { encodeProof, encodePublicSignals } from '../src/encode.mjs';
 import { proofToScVal, publicInputsToScVal } from '../src/scval.mjs';
 
 const RPC_URL = 'https://soroban-testnet.stellar.org';
+const CONTRACT_STORAGE_KEY = 'groth16-contract';
 const server = new rpc.Server(RPC_URL);
 const $ = (selector) => document.querySelector(selector);
 const contractInput = $('input[name=contract]');
@@ -29,14 +30,16 @@ const log = (line) => {
   $('#log').textContent += `\n${line}`;
 };
 
+// The contract ID comes from ?contract=, else from the last one typed here.
 contractInput.value =
   new URLSearchParams(location.search).get('contract') ??
-  localStorage.getItem('groth16-contract') ??
+  localStorage.getItem(CONTRACT_STORAGE_KEY) ??
   '';
 contractInput.addEventListener('change', () =>
-  localStorage.setItem('groth16-contract', contractInput.value.trim()),
+  localStorage.setItem(CONTRACT_STORAGE_KEY, contractInput.value.trim()),
 );
 
+/** The last proof, encoded for Soroban: `{ proof, inputs }`, or undefined. */
 let encoded;
 
 $('#prove').addEventListener('click', () =>
@@ -122,6 +125,14 @@ $('#record').addEventListener('click', () =>
   }),
 );
 
+/**
+ * Builds a one-operation testnet transaction that calls the contract.
+ * @param {Account} source account that pays and, for `record`, signs
+ * @param {string} method contract function name
+ * @param {xdr.ScVal[]} args its arguments
+ * @returns {Transaction} unsigned and not yet simulated
+ * @throws {Error} if no contract ID was entered
+ */
 function buildCall(source, method, args) {
   const contractId = contractInput.value.trim();
   if (!contractId) throw new Error('Enter the contract ID first.');
@@ -131,6 +142,11 @@ function buildCall(source, method, args) {
     .build();
 }
 
+/**
+ * Runs a button's handler and writes any error to the log, so a failure is
+ * shown on the page instead of only in the console.
+ * @param {() => Promise<void>} task
+ */
 async function run(task) {
   try {
     await task();

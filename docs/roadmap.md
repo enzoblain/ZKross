@@ -84,6 +84,7 @@ The project outlived the hackathon: each part of the repository is brought to th
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
 | C.2 | Code-quality pass on the bridge services and the indexer: comments, dead code, duplicated logic, tests, a typecheck for `services/bridge` | services | — | `refactor/cleanup-services` | `services/bridge/`, `services/indexer/` | Both services typecheck and pass their tests; no behavior change | ✅ |
+| C.8 | Code-quality pass on the Groth16-on-Soroban example: comments, docstrings, tests (failed `record`, `verification_key`, encoder edge cases), ESLint, tutorial fixes; same changes in the published repo | examples | — | `refactor/cleanup-examples` | `examples/groth16-soroban/` | `npm run test:groth16-example`, lint, fmt, clippy and the WASM build pass; both copies match | ✅ |
 
 ## Later
 - Threshold auditor key and key rotation (idea 7).

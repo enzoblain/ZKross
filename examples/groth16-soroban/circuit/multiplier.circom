@@ -11,6 +11,7 @@ pragma circom 2.2.3;
 // Public signals, in the order the verifier sees them:
 //   0: c    (output: Circom lists outputs before public inputs)
 //   1: tag  (public input)
+
 // Constrains `in` to `n` bits: a range check without circomlib.
 template RangeCheck(n) {
     signal input in;
