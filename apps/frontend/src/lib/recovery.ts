@@ -54,6 +54,11 @@ export async function findPublishedNote(network: NetworkId, key: NoteKey, amount
   return null
 }
 
+/**
+ * Finds every note and pending bridge out of `identity` on both chains and
+ * records them in this browser; `update` gets progress messages.
+ * @throws when the wallet refuses to sign or a chain cannot be read.
+ */
 export async function recoverFromChain(identity: IdentityWallet, update: (message: string) => void = () => {}): Promise<Recovered> {
   const key = await noteKey(identity.network, identity.address)
   const found: Recovered = { notes: 0, balance: { ethereum: 0n, stellar: 0n }, transfers: 0, sources: {}, limited: [], indexerErrors: {} }

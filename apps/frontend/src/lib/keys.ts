@@ -8,14 +8,15 @@
 // wallet's existing notes stay spendable. The key is kept in memory for the
 // session only, never stored (only the identity's wallet and public key are),
 // and no key is bundled with the frontend.
-// TODO(keys): a wallet that changes its signing scheme would derive a new key;
-// back up notes (Activity page) until note recovery from chain data exists.
+// Limit: a wallet that changed its signing scheme would derive another key,
+// and notes published to the old key could not be recovered from the chain.
 import { signMessage } from '@stellar/freighter-api'
 import { keccak256, toHex } from 'viem'
 
 import { stellarConfig } from './config'
 import type { NetworkId } from './networks'
-import { R, hex32, prover } from './zk/prover'
+import { hex32, hexToBytes } from './hex'
+import { R, prover } from './zk/prover'
 import type { Hex } from './zk/types'
 
 /** The note spending key, and the X25519 key notes are encrypted to on-chain (note-delivery.ts). */
@@ -23,6 +24,7 @@ export type NoteKey = { sk: Hex; pk: Hex; encSk: Hex; encPk: Hex }
 
 const cache = new Map<string, NoteKey>()
 
+// The exact text is part of the key derivation: changing it changes every key.
 const message = (network: NetworkId, address: string) =>
   [
     'ZKross note key v1',
@@ -37,7 +39,7 @@ async function signature(network: NetworkId, address: string): Promise<Uint8Arra
   if (network === 'ethereum') {
     if (!window.ethereum) throw new Error('MetaMask is unavailable in this browser.')
     const sig = await window.ethereum.request<Hex>({ method: 'personal_sign', params: [toHex(text), address] })
-    return Uint8Array.from(sig.slice(2).match(/../g)!.map((b) => Number.parseInt(b, 16)))
+    return hexToBytes(sig)
   }
   const signed = await signMessage(text, { networkPassphrase: stellarConfig.passphrase, address })
   if (signed.error || !signed.signedMessage) {
@@ -63,8 +65,6 @@ export async function noteKey(network: NetworkId, address: string): Promise<Note
   return key
 }
 
-export const cachedNoteKey = (network: NetworkId, address: string) => cache.get(`${network}:${address}`)
-
 /** The wallet whose signature derives the note key, on either chain. */
 export type IdentityWallet = { network: NetworkId; address: string }
 /** The chosen identity: its wallet and public note key (no secret). */
@@ -72,6 +72,7 @@ export type Identity = IdentityWallet & { pk: Hex }
 
 const IDENTITY = 'zkross:identity:v1'
 
+/** The identity chosen in this browser, or null before the first transfer or deposit. */
 export function identity(): Identity | null {
   try {
     const raw = window.localStorage.getItem(IDENTITY)

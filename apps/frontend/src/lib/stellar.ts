@@ -6,11 +6,9 @@ import { signTransaction } from '@stellar/freighter-api'
 import {
   Account,
   Address,
-  Asset,
   BASE_FEE,
   Contract,
   Horizon,
-  Operation,
   TransactionBuilder,
   contract,
   rpc,
@@ -19,11 +17,11 @@ import {
 } from '@stellar/stellar-sdk'
 
 import { stellarConfig } from './config'
+import { bytesToHex, hex32 } from './hex'
 import type { Hex } from './zk/types'
 
 const server = new rpc.Server(stellarConfig.rpcUrl)
 const horizon = new Horizon.Server(stellarConfig.horizonUrl)
-const usdcAsset = new Asset(stellarConfig.usdc.code, stellarConfig.usdc.issuer)
 
 async function freighterSign(transactionXdr: string, opts?: { networkPassphrase?: string; address?: string }) {
   const signed = await signTransaction(transactionXdr, {
@@ -69,7 +67,10 @@ export async function viewPool<T>(method: string, args?: object): Promise<T> {
   return unwrap<T>(tx.result)
 }
 
-/** Simulates, has Freighter sign, sends and waits for a pool call. */
+/**
+ * Simulates, has Freighter sign, sends and waits for a pool call.
+ * @throws when the call is not sent or does not succeed.
+ */
 export async function sendPool(publicKey: string, method: string, args: object) {
   const client = await poolClient(publicKey)
   const tx = await client[method](args)
@@ -81,12 +82,7 @@ export async function sendPool(publicKey: string, method: string, args: object) 
   return { hash, result: unwrap<unknown>(sent.result) }
 }
 
-export const bytesHex = (bytes: Uint8Array): Hex =>
-  `0x${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`
-
-export const hex32 = (value: bigint | number | string): Hex =>
-  `0x${BigInt(value).toString(16).padStart(64, '0')}`
-
+/** A Stellar pool event, decoded to native values. */
 export type PoolEvent = {
   name: string
   topics: unknown[]
@@ -155,7 +151,7 @@ export function noteLeaves(events: PoolEvent[]): Hex[] {
   return leaves
 }
 
-const eventBytes = (v: unknown): Hex => bytesHex(v instanceof Uint8Array ? v : new Uint8Array(v as ArrayLike<number>))
+const eventBytes = (v: unknown): Hex => bytesToHex(v instanceof Uint8Array ? v : new Uint8Array(v as ArrayLike<number>))
 
 /** Notes with their encrypted outputs (SPEC.md B10), for recovery. */
 export function publishedNotes(events: PoolEvent[]) {
@@ -196,7 +192,13 @@ export const liquidityAdded = (events: PoolEvent[]) =>
     .filter((e) => e.name === 'liquidity_added_event')
     .reduce((sum, e) => sum + BigInt(e.data.amount as bigint), 0n)
 
-/** USDC balance in stroops, or null if the account has no USDC trustline. */
+/** Horizon's 7-decimal balance string as stroops. */
+const stellarUnits = (balance: string) => {
+  const [whole, fraction = ''] = balance.split('.')
+  return BigInt(whole + fraction.padEnd(7, '0').slice(0, 7))
+}
+
+/** USDC balance in stroops, or null if the account cannot be read or has no USDC trustline. */
 export async function usdcBalance(account: string): Promise<bigint | null> {
   let details
   try {
@@ -210,11 +212,8 @@ export async function usdcBalance(account: string): Promise<bigint | null> {
   return line ? stellarUnits(line.balance) : null
 }
 
-/** Horizon's 7-decimal balance string as stroops. */
-const stellarUnits = (balance: string) => {
-  const [whole, fraction = ''] = balance.split('.')
-  return BigInt(whole + fraction.padEnd(7, '0').slice(0, 7))
-}
+/** Stellar's all-zero account, a valid source for simulations. */
+const NULL_ACCOUNT = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF'
 
 /** The pool contract's USDC balance (deposits plus liquidity), from the SAC. */
 export async function poolUsdcBalance(): Promise<bigint> {
@@ -231,23 +230,7 @@ export async function poolUsdcBalance(): Promise<bigint> {
   return BigInt(scValToNative(simulation.result.retval))
 }
 
-/** Stellar's all-zero account, a valid source for simulations. */
-const NULL_ACCOUNT = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF'
-
-/** Adds the USDC trustline to a Freighter account (a classic transaction). */
-export async function addUsdcTrustline(account: string) {
-  const source = await horizon.loadAccount(account)
-  const tx = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase: stellarConfig.passphrase })
-    .addOperation(Operation.changeTrust({ asset: usdcAsset }))
-    .setTimeout(180)
-    .build()
-  const signed = await freighterSign(tx.toXDR(), { address: account })
-  const result = await horizon.submitTransaction(TransactionBuilder.fromXDR(signed.signedTxXdr, stellarConfig.passphrase))
-  return result.hash
-}
-
-export const poolId = () => stellarConfig.pool
-
+/** A transaction's source account and its USDC movements (stroops). */
 export type TxDetails = { sender: string; usdc: { from: string; to: string; amount: bigint }[] }
 
 /** A transaction's source account and its USDC movements (stroops), from Horizon. */
