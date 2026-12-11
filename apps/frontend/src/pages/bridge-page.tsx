@@ -473,7 +473,7 @@ function BridgePage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Review testnet transfer</DialogTitle>
-            <DialogDescription>This submits real testnet transactions. Expect several proofs built in your browser (10 to 30 seconds each), a wallet confirmation only for a deposit, and a wait while the remote root is posted.</DialogDescription>
+            <DialogDescription>This submits real testnet transactions. Expect several proofs built in your browser (10 to 30 seconds each), a signature to derive your note key, wallet confirmations only for a deposit (approval and deposit on Ethereum), and a wait while the remote root is posted.</DialogDescription>
           </DialogHeader>
           <div className="rounded-2xl border border-border bg-background/50 p-5">
             <div className="flex items-center justify-between gap-4">

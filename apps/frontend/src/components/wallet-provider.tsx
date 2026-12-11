@@ -18,6 +18,8 @@ function WalletProvider({ children }: { children: ReactNode }) {
     })
 
   // A MetaMask account or chain switch makes the connection stale: the user reconnects.
+  // Re-run once connected: MetaMask may be injected after the first render.
+  const ethereumConnected = Boolean(wallets.ethereum)
   useEffect(() => {
     const provider = window.ethereum
     if (!provider?.on) return
@@ -28,7 +30,7 @@ function WalletProvider({ children }: { children: ReactNode }) {
       provider.removeListener?.('accountsChanged', invalidate)
       provider.removeListener?.('chainChanged', invalidate)
     }
-  }, [])
+  }, [ethereumConnected])
 
   const connectWallet = async (network: NetworkId) => {
     if (connecting) return
