@@ -56,7 +56,7 @@ Feature branch: `feature/public-beta`
 |---|------|-----------|------------|--------|-------|-----------|--------|
 | 3.1 | Site on Cloudflare Pages and services on the VM from `main`, with the indexer's public API URL | repo | 1.7 | `ci/public-beta-deploy` | `.github/workflows/`, `scripts/deploy/`, `docs/deployment.md` | Push to `main` deploys both; beta URL in the README | 🔄 Workflows skip without credentials, pass `VITE_INDEXER_URL`, restart the indexer once on the VM (`ZKROSS_SETUP_INDEXER=1`); site live at zkross.pages.dev; the VM (`VM_HOST`) times out on SSH since 2026-12-10, so the service deploy fails until it is restarted; `VITE_INDEXER_URL` unset until a public indexer URL exists |
 | 3.2 | Monitoring and uptime checks for relayer, root poster, refund attester, indexer | services | 3.1 | `feat/public-beta-monitoring` | `services/`, `docs/operations.md` | A health route per service and an uptime check alerting the operator | 🔄 |
-| 3.3 | User guide | docs | 3.1 | `docs/public-beta-guide` | `docs/user-guide.md` | Guide covers wallets, faucet, trustline, bridge, recovery, with screenshots | ⬜ |
+| 3.3 | User guide | docs | 3.1 | `docs/public-beta-guide` | `docs/user-guide.md` | Guide covers wallets, faucet, trustline, bridge, recovery, with screenshots | ✅ |
 | 3.4 | Two-way transfers on the beta, hashes recorded | scripts | 3.2 | `test/public-beta-e2e` | `scripts/e2e/`, `docs/reports/` | Stellar → Sepolia and back done on the beta; transaction hashes listed | ⬜ |
 | 3.5 | Demo video (recorded by the user) | docs | 3.4 | — | — | Video link in the README | ⬜ |
 
