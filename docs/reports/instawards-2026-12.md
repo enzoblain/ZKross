@@ -8,7 +8,7 @@ Last updated: 2026-12-11.
 
 | # | Deliverable | Status | Evidence |
 | --- | --- | --- | --- |
-| 1 | Persistent event indexer and full-history recovery (M1) | Done, on `main` | [Deliverable 1](#deliverable-1--persistent-indexer-m1) |
+| 1 | Persistent event indexer and full-history recovery (M1) | Done, on `main`; public indexer API URL pending (moved to M3, see Deliverable 3a) | [Deliverable 1](#deliverable-1--persistent-indexer-m1) |
 | 2 | Security hardening (M2) | Done, on `main` | [Deliverable 2](#deliverable-2--security-hardening-m2) |
 | 3a | Public testnet beta (M3) | On `main`; site live; services down with the relayer VM; two-way beta transfers (3.4) and demo video (3.5) pending | [Deliverable 3a](#deliverable-3a--public-testnet-beta-m3-optional) |
 | 3b | "Groth16 on Soroban" reference (M4) | Done, on `main`, and published as its own public repository | [Deliverable 3b](#deliverable-3b--groth16-on-soroban-reference-m4-optional) |
@@ -29,7 +29,7 @@ Goal: the app recovers a private balance and the Admin view shows transfers olde
 | 1.4 | Verified outbox trees, Merkle paths and read-only HTTP API | [#7](https://github.com/enzoblain/ZKross/pull/7) | `947e88d` | [48533931798](https://github.com/enzoblain/ZKross/actions/runs/48533931798) |
 | 1.5 | "Recover from chain" reads the indexer, RPC fallback | [#8](https://github.com/enzoblain/ZKross/pull/8) | `7570bbb` | [48537111587](https://github.com/enzoblain/ZKross/actions/runs/48537111587) |
 | 1.7 | Indexer as a launchd agent on the user's machine | [#9](https://github.com/enzoblain/ZKross/pull/9) | `9105852` | [48545355742](https://github.com/enzoblain/ZKross/actions/runs/48545355742) |
-| 1.6 | Admin view reads the indexer for both chains | [#10](https://github.com/enzoblain/ZKross/pull/10) | `057bd85` | [48544646041](https://github.com/enzoblain/ZKross/actions/runs/48544646041) (an earlier run, 48543947720, failed and was fixed on the same branch) |
+| 1.6 | Admin view reads the indexer for both chains | [#10](https://github.com/enzoblain/ZKross/pull/10) | `057bd85` | [48544646041](https://github.com/enzoblain/ZKross/actions/runs/48544646041) (an earlier run, 48543947720, failed on the pull request title check and passed after the title was fixed) |
 | 1.7 | Milestone M1 closed in the roadmap | [#11](https://github.com/enzoblain/ZKross/pull/11) | `9c2a183` | [48557061553](https://github.com/enzoblain/ZKross/actions/runs/48557061553) |
 | M1 | Feature `feature/indexer` → `main`, one squash | [#12](https://github.com/enzoblain/ZKross/pull/12) | [`9b33d14`](https://github.com/enzoblain/ZKross/commit/9b33d14) | [48557463793](https://github.com/enzoblain/ZKross/actions/runs/48557463793) (PR), [48559032127](https://github.com/enzoblain/ZKross/actions/runs/48559032127) (push to `main`) |
 
@@ -39,7 +39,7 @@ Roadmap row 1.7 (done 2026-12-10, recorded in #11 and #12):
 - A restart (`launchctl kickstart`) resumed from the stored cursor without re-ingesting (178 Stellar events and 234 Sepolia events kept).
 - The Admin view showed "Stellar: indexer, up to ledger 6176994 · Ethereum: indexer, up to block 12309175" and 123 transactions.
 - After clearing site data, the user ran "Recover from chain" with a wallet signature in their own browser and the full balance was restored.
-- Tests: `npm run test:indexer` (91 tests, per the [hardening report](../security/report.md)), including Merkle paths checked against on-chain roots.
+- Tests: `npm run test:indexer`, including Merkle paths checked against on-chain roots (91 tests on `main` today, after the 2.6 fixes, per the [hardening report](../security/report.md)).
 
 Where it runs: on the user's machine for now (decision recorded in [#3](https://github.com/enzoblain/ZKross/pull/3)); the app falls back to public RPC when the indexer is unreachable. A public API URL for it belongs to M3 (see below).
 
@@ -60,7 +60,7 @@ Full evidence document: [`docs/security/report.md`](../security/report.md) (also
 
 Results (from the hardening report):
 
-- 75 adversarial tests (41 Soroban, 34 Solidity) and 69 circuit mutations run in the `ci` workflow of every pull request.
+- 75 adversarial tests (41 Soroban, 34 Solidity) and 69 circuit mutations run in the `ci` workflow on every pull request and every push to `main` that touches the pool contracts or the circuits (other changes skip those jobs, see above).
 - Heaviest Soroban call, `bridge_out`: 65.9 M CPU instructions, 16.5% of the per-transaction limit; the contract is 63,905 bytes, 48.8% of the size limit.
 - 11 findings (F-1 to F-11) fixed, plus review findings; 25 accepted risks (AR-1 to AR-25) documented in [threat model section 6](../security/threat-model.md#6-accepted-risks). No contract changed, so nothing was redeployed and `deployments.json` is unchanged.
 - Not covered: no external audit; the fixes to the services were checked offline only. None of the accepted risks is acceptable on mainnet.
@@ -74,7 +74,7 @@ Feature branch `feature/public-beta` reached `main` in one squash, [#30](https:/
 | Task | What | Pull request | Merge commit | CI run | State |
 | --- | --- | --- | --- | --- | --- |
 | 3.1 | Site on Cloudflare Pages and services on the VM deployed from `main`, configurable indexer URL | [#21](https://github.com/enzoblain/ZKross/pull/21) | `4ef9cc1` (in `feature/public-beta`) | [48651304711](https://github.com/enzoblain/ZKross/actions/runs/48651304711) | Done; site live, service deploy blocked by the VM (see below) |
-| 3.2 | Health routes per service and a scheduled uptime check | [#25](https://github.com/enzoblain/ZKross/pull/25) | `23540ac` (in `feature/public-beta`) | [48658513320](https://github.com/enzoblain/ZKross/actions/runs/48658513320) | Done |
+| 3.2 | Health routes per service and a scheduled uptime check | [#25](https://github.com/enzoblain/ZKross/pull/25) | `23540ac` (in `feature/public-beta`) | [48658513320](https://github.com/enzoblain/ZKross/actions/runs/48658513320) | Code done; no live uptime run yet (see below) |
 | 3.3 | User guide with screenshots | [#28](https://github.com/enzoblain/ZKross/pull/28) | `cecfe2b` (in `feature/public-beta`) | [48848654119](https://github.com/enzoblain/ZKross/actions/runs/48848654119) | Done |
 | — | Review fixes: relayer health stays ok and failed settlements are counted (commit `10742e6` on the feature → `main` branch) | [#30](https://github.com/enzoblain/ZKross/pull/30) | — | — | Done |
 | M3 | Feature `feature/public-beta` → `main`, one squash | [#30](https://github.com/enzoblain/ZKross/pull/30) | [`565551d`](https://github.com/enzoblain/ZKross/commit/565551d) | [48868192057](https://github.com/enzoblain/ZKross/actions/runs/48868192057) (PR), [48869671822](https://github.com/enzoblain/ZKross/actions/runs/48869671822) (push to `main`) | Merged |
@@ -86,6 +86,7 @@ M3 was merged into `main` without 3.4 and 3.5 at the owner's request (2026-12-11
 Live evidence:
 
 - Site: <https://zkross.pages.dev> answered HTTP 200 on 2026-12-11; `Deploy site` succeeded on the push of #30 ([48869671756](https://github.com/enzoblain/ZKross/actions/runs/48869671756)) and of #31 ([48878640814](https://github.com/enzoblain/ZKross/actions/runs/48878640814)).
+- Uptime: the `Uptime` workflow (`.github/workflows/uptime.yml`, every 15 minutes, also `workflow_dispatch`) had not run on `main` yet when this report was updated (2026-12-11 22:34 UTC, two hours after #30 merged), so no `uptime` issue exists yet for the down relayer.
 - Services: `Deploy service` on the push of #30 **failed**: SSH to the VM timed out on port 22 ([48869671729](https://github.com/enzoblain/ZKross/actions/runs/48869671729)). The relayer URL (`https://54.246.42.67.sslip.io`) did not answer on 2026-12-11.
 
 ### Pending (Deliverable 3a)
@@ -94,7 +95,7 @@ Live evidence:
 | --- | --- | --- |
 | Services live (3.1) | Restart or replace the AWS VM; if replaced, update the `VM_HOST` and `VITE_RELAYER_URL` repository variables and the deploy secrets (`VM_SSH_KEY`, `VM_KNOWN_HOSTS`); then rerun `Deploy service` | the user |
 | Public indexer URL (3.1) | Either a tunnel from the user's Mac (needs the user's go-ahead) or `ZKROSS_SETUP_INDEXER=1` on the VM, then set `VITE_INDEXER_URL` | the user |
-| Uptime alerts (3.2) | The scheduled uptime check needs the VM up and its alert destination configured by the operator | the user |
+| Live uptime evidence (3.2) | A run of the `Uptime` workflow on `main` (scheduled, or started by hand with `workflow_dispatch`); with the relayer down it should open the `uptime` issue (its alert, no configuration needed: it defaults to `VITE_RELAYER_URL` + `/health`). Link that run here | the operator |
 | Two-way transfers (3.4) | Stellar → Sepolia and back on the beta once the VM is up; transaction hashes to be listed here | the user (wallets, funds) |
 | Demo video (3.5) | Recorded by the user; link to add to the README and here | the user |
 
