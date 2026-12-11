@@ -2,7 +2,7 @@
 
 The task breakdown of ZKross for the Stellar Instawards sprint (December 1 to 30, 2026). Every agent picks a task here, works only on it in a session of its own, and updates its status in its own pull request.
 
-Last updated: 2026-12-10.
+Last updated: 2026-12-11.
 
 Crunch mode starts 2026-12-27; merge freeze 2026-12-30 18:00 Europe/Paris (see `CLAUDE.md`). Anything not done by the crunch is cut or reduced. Deliverable 3 is optional in the statement of work: cut it before cutting M1 or M2.
 
@@ -74,7 +74,7 @@ Feature branch: `feature/groth16-reference`
 Feature branch: `feature/sprint-report`
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
-| 5.1 | Completion report with every evidence link of the statement of work | docs | M1, M2 | `docs/sprint-report` | `docs/reports/instawards-2026-12.md` | Each deliverable has its links (PRs, CI runs, URLs, hashes, video) | ⬜ |
+| 5.1 | Completion report with every evidence link of the statement of work | docs | M1, M2 | `docs/sprint-report` | `docs/reports/instawards-2026-12.md` | Each deliverable has its links (PRs, CI runs, URLs, hashes, video) | ✅ |
 
 ## Later
 - Threshold auditor key and key rotation (idea 7).
