@@ -18,6 +18,9 @@ Built during **HackMeridian** on top of
 > Circle's testnet USDC. It is a hackathon prototype: unaudited, with trusted
 > testnet services. Never use it with real funds or mainnet keys.
 
+**Public testnet beta:** <https://zkross.pages.dev>, deployed from `main`
+(see [`docs/deployment.md`](docs/deployment.md)).
+
 ---
 
 ## Contents
@@ -135,6 +138,8 @@ stuck.
 | **Note merging** | A proof spends at most two notes. When an amount needs more, the app first merges notes two by two, through the relayer, then pays in one transaction. |
 
 ## Using the app
+
+Step-by-step with screenshots: [`docs/user-guide.md`](docs/user-guide.md).
 
 You need **MetaMask** on Sepolia and/or **Freighter** on Stellar testnet, and
 some testnet USDC from [Circle's faucet](https://faucet.circle.com) (20 USDC
@@ -311,6 +316,9 @@ npm start
 
 ### Services in detail
 
+Every service has a `GET /health` route and `.github/workflows/uptime.yml`
+probes them; see [`docs/operations.md`](docs/operations.md).
+
 - **Relayer** (`POST /relay`, `GET /status/:hash`, `GET /health`). Relays only
   withdrawals, private transfers, bridge outs and claims to the two ZKross
   pools, never deposits. Simulates first, caps gas and fees, rate-limits per
@@ -406,13 +414,16 @@ server's `.env` and run `sudo systemctl restart zkross-bridge`.
 
 ### CI/CD (GitHub Actions, `main` only)
 
-`dev` is the working branch; merging it into `main` releases.
+Merging into `main` releases. Details, and how the indexer gets its public
+URL: [`docs/deployment.md`](docs/deployment.md).
 
 | Workflow | Runs on | Does |
 | --- | --- | --- |
-| `ci.yml` | pull requests to `main`, pushes to `main` | Site lint, types, tests and build; relayer tests (with throwaway keys); `forge test`; `cargo test -p pool-gvk` |
+| `ci.yml` | pull requests, pushes to `main` | Site lint, types, tests and build; relayer and indexer tests (with throwaway keys); `forge test`; `cargo test -p pool-gvk` |
 | `deploy-site.yml` | pushes to `main` | Builds the prover, circuits and site, publishes to Cloudflare Pages |
-| `deploy-service.yml` | pushes to `main` touching the service | SSHes to the VM: pulls `main`, `npm ci`, restarts the service |
+| `deploy-service.yml` | pushes to `main` touching the services | SSHes to the VM: pulls `main`, `npm ci`, restarts the bridge service, and the refund attester and indexer when installed there |
+
+Each deploy is skipped, not failed, while its secrets are missing.
 
 Set them up in **Settings → Secrets and variables → Actions**:
 
@@ -421,6 +432,7 @@ Set them up in **Settings → Secrets and variables → Actions**:
 | `CLOUDFLARE_API_TOKEN` | secret | A Cloudflare API token with *Cloudflare Pages: Edit* |
 | `CLOUDFLARE_ACCOUNT_ID` | secret | Your Cloudflare account ID |
 | `VITE_RELAYER_URL` | variable | The relayer's `https://` address |
+| `VITE_INDEXER_URL` | variable | Optional: the indexer's public `https://` address; unset, the site reads the chains over RPC only |
 | `CLOUDFLARE_PAGES_PROJECT` | variable | Optional, default `zkross` |
 | `VM_SSH_KEY` | secret | A private key used only for deploys (its public key in the VM's `~/.ssh/authorized_keys`) |
 | `VM_KNOWN_HOSTS` | secret | The output of `ssh-keyscan <vm>` |

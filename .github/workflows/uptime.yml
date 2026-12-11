@@ -1,0 +1,91 @@
+# Uptime check of the public beta: probes the services' health routes every
+# 15 minutes and opens (or updates) one issue labelled `uptime` while any of
+# them is down, then closes it when all answer again. The issue and the failed
+# run notify the repository's watchers, which is the operator's alert.
+# No account or secret: only repository variables (Settings → Secrets and
+# variables → Actions → Variables), all optional:
+#   UPTIME_RELAYER_URL    full health URL; default VITE_RELAYER_URL + /health.
+#                         Also probes <that URL>/loops, the root poster's liveness.
+#   UPTIME_INDEXER_URL    full health URL; default VITE_INDEXER_URL + /health
+#   UPTIME_EXTRA_URLS     more probes, one "name=https://url" per line (e.g. the
+#                         refund attester, if it is exposed). Run logs and the
+#                         issue are public: no token or secret in these URLs.
+# With none of them set the run is skipped with a notice, not failed.
+name: Uptime
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: uptime
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe the health routes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELAYER: ${{ vars.UPTIME_RELAYER_URL }}
+          INDEXER: ${{ vars.UPTIME_INDEXER_URL }}
+          SITE_RELAYER: ${{ vars.VITE_RELAYER_URL }}
+          SITE_INDEXER: ${{ vars.VITE_INDEXER_URL }}
+          EXTRA: ${{ vars.UPTIME_EXTRA_URLS }}
+        run: |
+          set -u
+          targets=()
+          add() { # name url
+            case "$2" in
+              https://*) targets+=("$1=$2") ;;
+              *) echo "::error::The $1 URL must start with https://"; exit 1 ;;
+            esac
+          }
+          relayer="${RELAYER:-}"
+          [ -n "$relayer" ] || { [ -z "${SITE_RELAYER:-}" ] || relayer="${SITE_RELAYER%/}/health"; }
+          indexer="${INDEXER:-}"
+          if [ -z "$indexer" ] && [ -n "${SITE_INDEXER:-}" ] && [ "${SITE_INDEXER}" != off ]; then indexer="${SITE_INDEXER%/}/health"; fi
+          if [ -n "$relayer" ]; then
+            add relayer "$relayer"
+            # /health/loops is 503 when the root poster stops succeeding.
+            case "$relayer" in */health) add root-poster "$relayer/loops" ;; esac
+          fi
+          [ -z "$indexer" ] || add indexer "$indexer"
+          while IFS= read -r line; do
+            line="${line%$'\r'}"
+            [ -z "$line" ] || add "${line%%=*}" "${line#*=}"
+          done <<< "${EXTRA:-}"
+          if [ "${#targets[@]}" -eq 0 ]; then
+            echo "::notice::No health URL configured (UPTIME_RELAYER_URL, UPTIME_INDEXER_URL or VITE_RELAYER_URL): nothing to probe."
+            exit 0
+          fi
+
+          export UPTIME_REPORT="$RUNNER_TEMP/report.md"
+          status=0
+          bash scripts/ops/uptime-check.sh "${targets[@]}" || status=$?
+
+          title="Uptime check failing"
+          # Stop on a failed lookup: an empty answer would open a duplicate issue.
+          open="$(gh issue list --state open --label uptime --json number --jq '.[0].number // empty')" || { echo "::error::Could not list issues"; exit 1; }
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ "$status" -ne 0 ]; then
+            { cat "$UPTIME_REPORT"; echo; echo "Checked $(date -u +%FT%TZ) by [this run]($run_url)."; } > "$RUNNER_TEMP/body.md"
+            if [ -n "$open" ]; then
+              gh issue comment "$open" --body-file "$RUNNER_TEMP/body.md"
+            else
+              gh label create uptime --color D93F0B --description "Health check failures" 2>/dev/null || true
+              gh issue create --title "$title" --label uptime --body-file "$RUNNER_TEMP/body.md"
+            fi
+            exit 1
+          elif [ -n "$open" ]; then
+            gh issue comment "$open" --body "All health routes answer again ($(date -u +%FT%TZ), [run]($run_url))."
+            gh issue close "$open"
+          fi

@@ -8,7 +8,7 @@
     "refund-attester": "tsx src/refund-attester.ts",
     "service": "tsx src/service.ts",
     "relayer": "tsx src/service.ts --only=relayer",
-    "test": "node --import tsx --test src/relayer.test.ts src/services.test.ts",
+    "test": "node --import tsx --test src/*.test.ts src/lib/*.test.ts",
     "audit-settlements": "tsx src/audit-settlements.ts"
   },
   "dependencies": {

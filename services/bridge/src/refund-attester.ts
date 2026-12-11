@@ -20,6 +20,7 @@ import { sepolia } from "viem/chains";
 import { SEPOLIA_CHAIN_ID, SEPOLIA_RPC, STELLAR_CHAIN_ID, deployments, env, links, need } from "./lib/config.ts";
 import { poolAbi } from "./lib/eth.ts";
 import { Indexer, type IndexedBridgeOut, type IndexerChain } from "./lib/indexer.ts";
+import { heartbeat, serveHealth, untilNextRound } from "./lib/health.ts";
 import * as zk from "./lib/prover.ts";
 import * as stellar from "./lib/stellar.ts";
 
@@ -170,15 +171,22 @@ export function liveDeps(): AttesterDeps {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const once = process.argv.includes("--once");
   const interval = Number(env.ZKROSS_ATTEST_INTERVAL ?? 300) * 1000;
+  // Liveness on ZKROSS_ATTESTER_HEALTH_PORT (loopback), when that is set.
+  const hb = heartbeat("refund-attester", interval);
+  if (!once && env.ZKROSS_ATTESTER_HEALTH_PORT) serveHealth(hb, Number(env.ZKROSS_ATTESTER_HEALTH_PORT));
   for (;;) {
+    const roundStart = Date.now();
     try {
       const { settled, failed } = await round();
       for (const s of settled) console.log(`[refund-attester] ${s.chain} ${s.status} ${s.c}: ${s.tx}`);
       for (const f of failed) console.error(`[refund-attester] ${f.chain} ${f.c}: ${f.error}`);
+      // A round where a settlement failed (account out of funds, RPC down) counts as failed.
+      hb.beat(failed.length > 0 ? new Error(`${failed.length} settlement(s) failed`) : undefined);
     } catch (e) {
       console.error(`[refund-attester] ${(e as Error).message}`);
+      hb.beat(e);
     }
     if (once) break;
-    await new Promise((r) => setTimeout(r, interval));
+    await new Promise((r) => setTimeout(r, untilNextRound(roundStart, interval)));
   }
 }
