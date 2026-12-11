@@ -2,20 +2,22 @@
   "name": "zkross-bridge-services",
   "private": true,
   "type": "module",
-  "description": "ZKross root poster, refund attester and the shared chain/prover library (run inside WSL)",
+  "description": "ZKross bridge services (relayer, root poster, refund attester, settlement audit) and the chain and prover library the scripts share",
   "scripts": {
-    "root-poster": "tsx src/root-poster.ts",
-    "refund-attester": "tsx src/refund-attester.ts",
     "service": "tsx src/service.ts",
     "relayer": "tsx src/service.ts --only=relayer",
-    "test": "node --import tsx --test src/*.test.ts src/lib/*.test.ts",
-    "audit-settlements": "tsx src/audit-settlements.ts"
+    "root-poster": "tsx src/root-poster.ts",
+    "refund-attester": "tsx src/refund-attester.ts",
+    "audit-settlements": "tsx src/audit-settlements.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test src/*.test.ts src/lib/*.test.ts"
   },
   "dependencies": {
     "@stellar/stellar-sdk": "^17.4.0",
     "viem": "^2.21.0"
   },
   "devDependencies": {
+    "@types/node": "^20.19.0",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0"
   }
