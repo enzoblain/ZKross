@@ -16,6 +16,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { SEPOLIA_RPC, STELLAR_PASSPHRASE, deployments, env, need } from "./lib/config.ts";
 import { poolAbi } from "./lib/eth.ts";
+import { registered } from "./lib/health.ts";
 import * as stellar from "./lib/stellar.ts";
 
 const STELLAR_POOL = deployments.stellarTestnet.zkross.pool as string;
@@ -165,6 +166,18 @@ function accounts() {
   };
 }
 
+/**
+ * The relayer's health. A root poster in this process makes it cover that
+ * loop too: `status` is 503 when the loop has stopped succeeding
+ * (served by /health/loops; /health itself stays 200 for the site).
+ */
+export function health(): { status: number; body: Record<string, unknown> } {
+  const loops = registered().map((h) => h.report());
+  const ok = loops.every((l) => l.status === 200);
+  const body = { ok, fee: FEE.toString(), accounts: accounts(), loops: Object.fromEntries(loops.map((l) => [l.body.service as string, l.body])) };
+  return { status: ok ? 200 : 503, body };
+}
+
 export async function relay(r: RelayRequest): Promise<string> {
   return queued(r.chain, () => (r.chain === "stellar" ? relayStellar(r) : relaySepolia(r)));
 }
@@ -258,7 +271,16 @@ export function startRelayer(port = PORT) {
       }
       const m = req.method === "GET" && req.url?.match(/^\/status\/([0-9a-fA-Fx]+)$/);
       if (m) return send(res, 200, await status(m[1]), origin);
-      if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true, fee: FEE.toString(), accounts: accounts() }, origin);
+      if (req.method === "GET" && req.url === "/health") {
+        // The site reads the relayer's accounts here, so it stays 200 while
+        // the relayer itself works; the loops' state is in the body.
+        return send(res, 200, health().body, origin);
+      }
+      // Strict variant for the uptime check: 503 when a loop has stopped succeeding.
+      if (req.method === "GET" && req.url === "/health/loops") {
+        const h = health();
+        return send(res, h.status, h.body, origin);
+      }
       return send(res, 404, { error: "not found" }, origin);
     } catch (e) {
       const refused = e instanceof Refused;

@@ -14,7 +14,7 @@ States: ⬜ to do, 🔄 in progress, ✅ done, ✂️ cut.
 | M0 | Repository set up for agents | — | `chore/repo-setup` merged, `ci` required on `main` | ✅ |
 | M1 | Persistent indexer and full-history recovery (Deliverable 1) | `feature/indexer` | The app recovers a private balance and the Admin view shows transfers older than 7 days, from the indexer, which runs on the user's machine for now; the public API URL required by the statement of work moves to M3 | ✅ |
 | M2 | Security hardening (Deliverable 2) | `feature/hardening` | Threat model, adversarial and mutation tests in CI, resource-cost table and fixes merged; hardening report in `docs/security/` | ✅ |
-| M3 | Public testnet beta (Deliverable 3a) | `feature/public-beta` | Public beta URL live with monitoring; two-way transfers made on it, hashes recorded | ⬜ |
+| M3 | Public testnet beta (Deliverable 3a) | `feature/public-beta` | Public beta URL live with monitoring; two-way transfers made on it, hashes recorded | 🔄 |
 | M4 | "Groth16 on Soroban" reference (Deliverable 3b) | `feature/groth16-reference` | Standalone example and tutorial pass their own CI and are published | 🔄 |
 | M5 | Completion report | `feature/sprint-report` | `docs/reports/instawards-2026-12.md` links every piece of evidence of the statement of work | ⬜ |
 
@@ -54,11 +54,11 @@ Feature branch: `feature/hardening`
 Feature branch: `feature/public-beta`
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
-| 3.1 | Site on Cloudflare Pages and services on the VM from `main`, with the indexer's public API URL | repo | 1.7 | `ci/public-beta-deploy` | `.github/workflows/`, `scripts/deploy/` | Push to `main` deploys both; beta URL in the README | ⬜ |
-| 3.2 | Monitoring and uptime checks for relayer, root poster, refund attester, indexer | services | 3.1 | `feat/public-beta-monitoring` | `services/`, `docs/operations.md` | A health route per service and an uptime check alerting the operator | ⬜ |
-| 3.3 | User guide | docs | 3.1 | `docs/public-beta-guide` | `docs/user-guide.md` | Guide covers wallets, faucet, trustline, bridge, recovery, with screenshots | ⬜ |
-| 3.4 | Two-way transfers on the beta, hashes recorded | scripts | 3.2 | `test/public-beta-e2e` | `scripts/e2e/`, `docs/reports/` | Stellar → Sepolia and back done on the beta; transaction hashes listed | ⬜ |
-| 3.5 | Demo video (recorded by the user) | docs | 3.4 | — | — | Video link in the README | ⬜ |
+| 3.1 | Site on Cloudflare Pages and services on the VM from `main`, with the indexer's public API URL | repo | 1.7 | `ci/public-beta-deploy` | `.github/workflows/`, `scripts/deploy/`, `docs/deployment.md` | Push to `main` deploys both; beta URL in the README | ✅ Workflows skip without credentials, pass `VITE_INDEXER_URL`, restart the indexer once on the VM (`ZKROSS_SETUP_INDEXER=1`); site live at zkross.pages.dev; the VM (`VM_HOST`) times out on SSH since 2026-12-10, so the service deploy fails until it is restarted; `VITE_INDEXER_URL` unset until a public indexer URL exists |
+| 3.2 | Monitoring and uptime checks for relayer, root poster, refund attester, indexer | services | 3.1 | `feat/public-beta-monitoring` | `services/`, `docs/operations.md` | A health route per service and an uptime check alerting the operator | ✅ |
+| 3.3 | User guide | docs | 3.1 | `docs/public-beta-guide` | `docs/user-guide.md` | Guide covers wallets, faucet, trustline, bridge, recovery, with screenshots | ✅ |
+| 3.4 | Two-way transfers on the beta, hashes recorded | scripts | 3.2 | `test/public-beta-e2e` | `scripts/e2e/`, `docs/reports/` | Stellar → Sepolia and back done on the beta; transaction hashes listed (deferred: the AWS VM hosting the relayer is down; M3 merged without it at the owner's request (2026-12-11)) | ⬜ |
+| 3.5 | Demo video (recorded by the user) | docs | 3.4 | — | — | Video link in the README (deferred: the AWS VM hosting the relayer is down; M3 merged without it at the owner's request (2026-12-11)) | ⬜ |
 
 ## M4 — "Groth16 on Soroban" reference (`feature/groth16-reference`)
 

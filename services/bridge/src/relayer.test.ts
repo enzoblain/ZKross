@@ -8,7 +8,7 @@ import { after, before, test } from "node:test";
 process.env.ZKROSS_RELAYER_RATE = "5";
 process.env.ZKROSS_RELAYER_TRUST_PROXY = "1";
 const { deployments } = await import("./lib/config.ts");
-const { clientIp, startRelayer, validate } = await import("./relayer.ts");
+const { clientIp, health, startRelayer, validate } = await import("./relayer.ts");
 
 const S = deployments.stellarTestnet.zkross.pool;
 const E = deployments.sepolia.zkross.pool;
@@ -84,4 +84,20 @@ test("rate-limits by the last X-Forwarded-For address behind a proxy", async () 
   assert.ok(codes.includes(429), `expected a 429 for one proxied client, got ${codes}`);
   // Another proxied client keeps its own budget.
   assert.equal((await fetch(`${base}/health`, { headers: { "x-forwarded-for": "198.51.100.8" } })).status, 200);
+});
+
+test("/health turns 503 when a root poster in the same process stops finishing rounds", async () => {
+  const { heartbeat } = await import("./lib/health.ts");
+  let now = 0;
+  const hb = heartbeat("root-poster-test", 1_000, () => now);
+  assert.equal(health().status, 200);
+  now += 10_000;
+  const stale = health();
+  assert.equal(stale.status, 503);
+  assert.equal((stale.body.loops as any)["root-poster-test"].ok, false);
+  hb.beat(new Error("round failed"));
+  now += 10_000;
+  assert.equal(health().status, 503, "rounds that only fail do not count");
+  hb.beat();
+  assert.equal(health().status, 200);
 });

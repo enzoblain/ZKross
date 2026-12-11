@@ -21,6 +21,7 @@ import { sepolia } from "viem/chains";
 import { SEPOLIA_RPC, deployments, env, links, need } from "./lib/config.ts";
 import { poolAbi } from "./lib/eth.ts";
 import { Indexer, type IndexerChain } from "./lib/indexer.ts";
+import { heartbeat, serveHealth } from "./lib/health.ts";
 import * as stellar from "./lib/stellar.ts";
 
 const STELLAR_POOL = deployments.stellarTestnet.zkross.pool as string;
@@ -88,24 +89,41 @@ export async function postEthereumRoot(): Promise<Posted | null> {
   return { direction: "Sepolia -> Stellar", root: root.toString(), tx: links.stellarTx(txHash ?? "") };
 }
 
+/** Directions that failed in the latest round, for the heartbeat. */
+let failures = 0;
+
 export async function round(): Promise<Posted[]> {
   const out: Posted[] = [];
+  failures = 0;
   for (const f of [postStellarRoot, postEthereumRoot]) {
     try {
       const p = await f();
       if (p) out.push(p);
     } catch (e) {
+      failures++;
       console.error(`[root-poster] ${f.name}: ${(e as Error).message}`);
     }
   }
   return out;
 }
 
-/** Posts roots every ZKROSS_POST_INTERVAL seconds (60), or once. */
+/**
+ * Posts roots every ZKROSS_POST_INTERVAL seconds (60), or once. Reports its
+ * liveness to the relayer's /health when run in the same process, and on
+ * ZKROSS_POSTER_HEALTH_PORT (loopback) when that is set.
+ */
 export async function runRootPoster(once = false) {
   const interval = Number(env.ZKROSS_POST_INTERVAL ?? 60) * 1000;
+  const hb = heartbeat("root-poster", interval);
+  if (!once && env.ZKROSS_POSTER_HEALTH_PORT) serveHealth(hb, Number(env.ZKROSS_POSTER_HEALTH_PORT));
   for (;;) {
-    for (const p of await round()) console.log(`[root-poster] ${p.direction} root ${p.root}: ${p.tx}`);
+    try {
+      for (const p of await round()) console.log(`[root-poster] ${p.direction} root ${p.root}: ${p.tx}`);
+      hb.beat(failures > 0 ? new Error("a direction failed") : undefined);
+    } catch (e) {
+      console.error(`[root-poster] ${(e as Error).message}`);
+      hb.beat(e);
+    }
     if (once) break;
     await new Promise((r) => setTimeout(r, interval));
   }

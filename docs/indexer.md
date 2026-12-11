@@ -691,7 +691,11 @@ Nothing in the indexer depends on the user's machine:
   same Caddy as the relayer, for example on `/indexer/*` or its own host name,
   over HTTPS, with `ZKROSS_INDEXER_ORIGINS` set to the site's address and
   `ZKROSS_INDEXER_TRUST_PROXY=1`. That
-  public API URL is the M3 deliverable.
+  public API URL is the M3 deliverable. Done in task 3.1:
+  `ZKROSS_SETUP_INDEXER=1 bash scripts/deploy/server-setup.sh <site origin>`
+  installs that unit and serves it at `https://<relayer host>/indexer`, and
+  the site takes the address from the `VITE_INDEXER_URL` repository variable
+  (`docs/deployment.md`).
 
 ### A public URL from the user's machine, only if needed
 
