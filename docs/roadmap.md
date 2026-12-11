@@ -76,6 +76,14 @@ Feature branch: `feature/sprint-report`
 |---|------|-----------|------------|--------|-------|-----------|--------|
 | 5.1 | Completion report with every evidence link of the statement of work | docs | M1, M2 | `docs/sprint-report` | `docs/reports/instawards-2026-12.md` | Each deliverable has its links (PRs, CI runs, URLs, hashes, video) | ✅ Hashes and video pending with 3.4 and 3.5, to add in the final refresh |
 
+## Cleanup
+
+The project outlived the hackathon: each part of the repository is brought to the standard of a long-lived codebase, one pull request per component, straight to `main`.
+
+| # | Task | Component | Depends on | Branch | Files | Done when | Status |
+|---|------|-----------|------------|--------|-------|-----------|--------|
+| C.4 | Code-quality pass on the prover: modules, docs, dead code (the unused non-GVK `build_private_transact`, an unused cargo patch), tests against SPEC.md's vectors | prover | — | `refactor/cleanup-prover` | `prover/` | fmt, clippy and tests pass; the browser prover builds; CLI outputs and public signals unchanged | ✅ |
+
 ## Later
 - Threshold auditor key and key rotation (idea 7).
 - Multi-party trusted setup (idea 4).
