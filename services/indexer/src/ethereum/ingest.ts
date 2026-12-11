@@ -3,6 +3,7 @@
 // batch with its cursor in one transaction, and undoes reorgs above the
 // `finalized` block. It never skips: when the node cannot serve the next
 // blocks it retries with backoff.
+import { mapConcurrent } from '../concurrency.ts'
 import type { Anchor, Store, TxRow } from '../db.ts'
 import { runLoop, type LoopStatus } from '../run-loop.ts'
 import type { EthClient } from './client.ts'
@@ -107,37 +108,24 @@ export class EthereumIngester {
     return true
   }
 
-  /** Details of each new transaction, fetched once and stored with the batch. */
-  private async transactionRows(logs: { txHash: string; blockNumber: number; txIndex: number }[]) {
-    const known = this.storedHashes(logs.map((l) => l.txHash))
+  /** Details of each new transaction, fetched once (block times once per block) and stored with the batch. */
+  private async transactionRows(logs: { txHash: string; blockNumber: number; txIndex: number }[]): Promise<TxRow[]> {
+    const known = this.o.store.knownTxHashes(CHAIN, logs.map((l) => l.txHash))
     const fresh = new Map<string, (typeof logs)[number]>()
     for (const l of logs) if (!known.has(l.txHash) && !fresh.has(l.txHash)) fresh.set(l.txHash, l)
     const times = new Map<number, Promise<number>>()
-    const rows: TxRow[] = []
-    const queue = [...fresh.values()]
-    const worker = async () => {
-      for (let l = queue.shift(); l; l = queue.shift()) {
-        if (!times.has(l.blockNumber)) times.set(l.blockNumber, this.o.client.blockTime(l.blockNumber))
-        const time = await times.get(l.blockNumber)!
-        const details = await this.o.client.txDetails(l.txHash)
-        rows.push({ hash: l.txHash, ledger: l.blockNumber, position: l.txIndex, time, ...details })
-      }
+    const blockTime = (block: number) => {
+      if (!times.has(block)) times.set(block, this.o.client.blockTime(block))
+      return times.get(block)!
     }
-    await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker))
-    return rows
-  }
-
-  private storedHashes(hashes: string[]): Set<string> {
-    const found = new Set<string>()
-    const unique = [...new Set(hashes)]
-    for (let i = 0; i < unique.length; i += 500) {
-      const chunk = unique.slice(i, i + 500)
-      const rows = this.o.store.db
-        .prepare(`SELECT hash FROM transactions WHERE chain = ? AND hash IN (${chunk.map(() => '?').join(',')})`)
-        .all(CHAIN, ...chunk) as { hash: string }[]
-      for (const r of rows) found.add(r.hash)
-    }
-    return found
+    // Three at a time: public Sepolia gateways throttle bursts.
+    return mapConcurrent([...fresh.values()], 3, async (l) => ({
+      hash: l.txHash,
+      ledger: l.blockNumber,
+      position: l.txIndex,
+      time: await blockTime(l.blockNumber),
+      ...(await this.o.client.txDetails(l.txHash)),
+    }))
   }
 
   /** Runs until `signal` aborts: catch up, run `afterCatchUp` (the root check), then poll; retry failures with backoff (1 s doubling to 60 s). */

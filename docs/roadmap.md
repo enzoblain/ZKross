@@ -77,6 +77,14 @@ Feature branch: `feature/sprint-report`
 |---|------|-----------|------------|--------|-------|-----------|--------|
 | 5.1 | Completion report with every evidence link of the statement of work | docs | M1, M2 | `docs/sprint-report` | `docs/reports/instawards-2026-12.md` | Each deliverable has its links (PRs, CI runs, URLs, hashes, video) | ✅ Hashes and video pending with 3.4 and 3.5, to add in the final refresh |
 
+## Cleanup
+
+The project outlived the hackathon: each part of the repository is brought to the standard of a long-lived codebase, one pull request per component, straight to `main`.
+
+| # | Task | Component | Depends on | Branch | Files | Done when | Status |
+|---|------|-----------|------------|--------|-------|-----------|--------|
+| C.2 | Code-quality pass on the bridge services and the indexer: comments, dead code, duplicated logic, tests, a typecheck for `services/bridge` | services | — | `refactor/cleanup-services` | `services/bridge/`, `services/indexer/` | Both services typecheck and pass their tests; no behavior change | ✅ |
+
 ## Later
 - Threshold auditor key and key rotation (idea 7).
 - Multi-party trusted setup (idea 4).

@@ -94,6 +94,7 @@ export class Store {
     }
   }
 
+  /** Where a chain's ingestion resumes: its stored cursor, or `start` (the deploy point) before the first batch. */
   cursor(chain: Chain, start: number): Cursor {
     const row = this.db.prepare('SELECT next, rpc_cursor FROM cursors WHERE chain = ?').get(chain) as
       | { next: number; rpc_cursor: string | null }
@@ -133,6 +134,21 @@ export class Store {
         .run(chain, cursor.next, cursor.rpcCursor, Date.now())
       return added
     })
+  }
+
+  /** Which of `hashes` already have a `transactions` row, so their details are not fetched again. */
+  knownTxHashes(chain: Chain, hashes: string[]): Set<string> {
+    const found = new Set<string>()
+    const unique = [...new Set(hashes)]
+    // Chunks stay under SQLite's limit on bound parameters.
+    for (let i = 0; i < unique.length; i += 500) {
+      const chunk = unique.slice(i, i + 500)
+      const rows = this.db
+        .prepare(`SELECT hash FROM transactions WHERE chain = ? AND hash IN (${chunk.map(() => '?').join(',')})`)
+        .all(chain, ...chunk) as { hash: string }[]
+      for (const r of rows) found.add(r.hash)
+    }
+    return found
   }
 
   /** Records the result of a root check (`docs/indexer.md`, Ingestion rule 5). */
@@ -229,6 +245,7 @@ export class Store {
     })
   }
 
+  /** Closes the database. */
   close() {
     this.db.close()
   }

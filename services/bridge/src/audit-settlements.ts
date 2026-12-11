@@ -7,11 +7,13 @@
 //
 //   tsx src/audit-settlements.ts         exits 1 when a refund is flagged
 import { Indexer, type IndexerChain } from "./lib/indexer.ts";
-import { type Chain, type Message, claimNullifierOf, messageOf } from "./refund-attester.ts";
+import { hex32 } from "./lib/prover.ts";
+import { type Chain, type Message, claimNullifierOf, indexerChain, messageOf } from "./refund-attester.ts";
 
 export type Flagged = { chain: Chain; c: string; claimNullifier: string } | { chain: Chain; c: string; unauditable: string };
 
-const other = (c: Chain): IndexerChain => (c === "stellar" ? "ethereum" : "stellar");
+/** The chain where a message from `c` is claimed. */
+const destination = (c: Chain): IndexerChain => (c === "stellar" ? "ethereum" : "stellar");
 
 /** The refunded messages among `refunded` whose claim nullifier is in `spent` (0x-hex, lowercase), and
  * those whose ciphertext cannot give one (does not decrypt or rebuild C): unauditable, also flagged. */
@@ -20,7 +22,7 @@ export function refundsOfClaimedMessages(refunded: Message[], spent: Set<string>
   for (const m of refunded) {
     let cn: string;
     try {
-      cn = `0x${claimNullifier(m).toString(16).padStart(64, "0")}`;
+      cn = hex32(claimNullifier(m));
     } catch (e) {
       out.push({ chain: m.chain, c: m.c.toString(), unauditable: (e as Error).message.split("\n")[0] });
       continue;
@@ -35,12 +37,12 @@ export async function audit(indexer: Pick<Indexer, "bridgeOuts" | "claimNullifie
   let refunds = 0;
   const flagged: Flagged[] = [];
   for (const chain of ["stellar", "sepolia"] as Chain[]) {
-    const refunded = (await indexer.bridgeOuts(chain === "stellar" ? "stellar" : "ethereum"))
+    const refunded = (await indexer.bridgeOuts(indexerChain(chain)))
       .filter((b) => b.settlement === "refunded")
       .map((b) => messageOf(chain, b))
       .filter((m): m is Message => m !== null);
     refunds += refunded.length;
-    flagged.push(...refundsOfClaimedMessages(refunded, await indexer.claimNullifiers(other(chain)), claimNullifier));
+    flagged.push(...refundsOfClaimedMessages(refunded, await indexer.claimNullifiers(destination(chain)), claimNullifier));
   }
   return { refunds, flagged };
 }

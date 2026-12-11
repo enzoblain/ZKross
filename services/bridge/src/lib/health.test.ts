@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import { test } from "node:test";
-import { heartbeat, registered, serveHealth, untilNextRound } from "./health.ts";
+import { heartbeat, registered, runRounds, serveHealth, untilNextRound } from "./health.ts";
 
 test("a heartbeat is healthy while rounds finish and stale after three intervals", () => {
   let now = 1_000_000;
@@ -71,4 +71,47 @@ test("serveHealth survives a taken port", async () => {
 test("rounds start every interval from the previous round's start", () => {
   assert.equal(untilNextRound(0, 60_000, 10_000), 50_000, "a short round waits the rest of the interval");
   assert.equal(untilNextRound(0, 60_000, 90_000), 0, "a round longer than the interval starts the next at once");
+});
+
+test("runRounds reports each round: items that failed or a throw mark it failed", async () => {
+  let now = 0;
+  const run = (round: () => Promise<number>) => runRounds({ name: `t-rounds-${Math.random()}`, intervalMs: 1_000, once: true, round, clock: () => now });
+  assert.equal((await run(async () => 0)).report().body.lastRoundFailed, false);
+  assert.equal((await run(async () => 2)).report().body.lastRoundFailed, true);
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    const thrown = await run(async () => {
+      throw new Error("rpc down");
+    });
+    assert.equal(thrown.report().body.lastRoundFailed, true);
+    assert.equal(thrown.report().body.lastSuccessAgoSeconds, null);
+  } finally {
+    console.error = originalError;
+  }
+});
+
+test("runRounds keeps rounds an interval apart from their starts", async () => {
+  let now = 0;
+  const waits: number[] = [];
+  let rounds = 0;
+  await assert.rejects(
+    runRounds({
+      name: "t-rounds-loop",
+      intervalMs: 60_000,
+      clock: () => now,
+      round: async () => {
+        now += 10_000;
+        if (++rounds === 3) throw new Error("stop");
+        return 0;
+      },
+      sleep: async (ms) => {
+        waits.push(ms);
+        now += ms;
+        if (waits.length === 2) throw new Error("stop");
+      },
+    }),
+    /stop/,
+  );
+  assert.deepEqual(waits, [50_000, 50_000]);
 });
