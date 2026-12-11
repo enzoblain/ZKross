@@ -65,7 +65,7 @@ export const indexerUrl = (
 /** The relayer's base URL (services/bridge, `npm run service`). */
 export const relayerUrl = ((import.meta.env.VITE_RELAYER_URL as string | undefined) ?? 'http://127.0.0.1:8788').replace(/\/$/, '')
 
-/** SPEC.md B1, B2, B5, B6. */
+/** docs/spec.md B1, B2, B5, B6. */
 export const protocol = {
   assetId: 1n,
   levels: 20,
@@ -79,7 +79,7 @@ export const protocol = {
   deadlineHours: 6n,
 }
 
-/** The chain id a bridge message names for `network` (SPEC.md B2). */
+/** The chain id a bridge message names for `network` (docs/spec.md B2). */
 export const chainId = (network: NetworkId) =>
   network === 'stellar' ? stellarConfig.chainId : sepoliaConfig.chainId
 

@@ -12,7 +12,7 @@ interface IERC20Minimal {
 
 /// @title Shielded pool with a Global View Key, on Ethereum.
 /// @notice Function-for-function port of SPP's `pool-gvk` contract and the
-/// parts of `pool-core` it uses (pinned SPP commit in VERSIONS.md). Proofs come
+/// parts of `pool-core` it uses (pinned SPP commit in docs/versions.md). Proofs come
 /// from the same circuits and keys as on Stellar (`policy_tx_2_2_gvk_T` for
 /// a traceable pool), so the public inputs are assembled in exactly the same
 /// order; see docs/spp-encoding-notes.md.
@@ -24,7 +24,7 @@ interface IERC20Minimal {
 /// order, error names and events.
 ///
 /// The private bridge (`bridgeOut`, `bridgeIn`, `postRemoteRoot`, `finalize`,
-/// `refund`, `addLiquidity`) follows SPEC.md Part B.
+/// `refund`, `addLiquidity`) follows docs/spec.md Part B.
 contract ShieldedPool is MerkleTreeWithHistory {
     using MerkleTreeLib for MerkleTreeLib.Tree;
     // ========== Types ==========
@@ -83,7 +83,7 @@ contract ShieldedPool is MerkleTreeWithHistory {
         GvkCiphertext[] inputGvkCiphertexts;
     }
 
-    // ========== Bridge types (SPEC.md Part B) ==========
+    // ========== Bridge types (docs/spec.md Part B) ==========
 
     /// Bridge configuration, fixed at construction.
     struct BridgeConfig {
@@ -233,7 +233,7 @@ contract ShieldedPool is MerkleTreeWithHistory {
     /// Spent nullifiers.
     mapping(uint256 => bool) internal nullifierSpent;
 
-    // Bridge configuration and state (SPEC.md Part B)
+    // Bridge configuration and state (docs/spec.md Part B)
 
     /// Notes on Ethereum are in 10^-6 USDC, the bridge unit (B1).
     uint256 public constant SCALE = 1;
@@ -398,7 +398,7 @@ contract ShieldedPool is MerkleTreeWithHistory {
     /// Hash of the external data, bound to this pool and its token, reduced
     /// into the BN254 scalar field. SPP hashes the Soroban XDR of the same
     /// fields with Keccak256 and reduces it the same way; the circuit treats
-    /// the value as opaque, so each chain may use its own encoding. SPEC.md
+    /// the value as opaque, so each chain may use its own encoding. docs/spec.md
     /// B11 fixes this one, including `block.chainid` because the same pool
     /// address can exist on several EVM chains.
     function hashExtData(ExtData calldata ext) public view returns (bytes32) {
@@ -416,7 +416,7 @@ contract ShieldedPool is MerkleTreeWithHistory {
         return bytes32(uint256(digest) % FIELD_SIZE);
     }
 
-    /// SPEC.md B11, `bridgeOut`.
+    /// docs/spec.md B11, `bridgeOut`.
     function hashBridgeOutExtData(BridgeOutExtData calldata ext) public view returns (bytes32) {
         bytes32 digest = keccak256(
             abi.encode(
@@ -433,7 +433,7 @@ contract ShieldedPool is MerkleTreeWithHistory {
         return bytes32(uint256(digest) % FIELD_SIZE);
     }
 
-    /// SPEC.md B11, `bridgeIn`.
+    /// docs/spec.md B11, `bridgeIn`.
     function hashBridgeInExtData(BridgeInExtData calldata ext) public view returns (bytes32) {
         bytes32 digest = keccak256(
             abi.encode(
@@ -504,7 +504,7 @@ contract ShieldedPool is MerkleTreeWithHistory {
     /// pair, then every `c1`, `c2`, `c3` — then `D, nonce, root,
     /// publicAmount, extDataHash, inputNullifier[], outputCommitment[]`.
     /// `D` always comes from this contract's immutable storage; `nonce` reuses
-    /// `extDataHash` with no uniqueness check, exactly as in SPP (SPEC.md A).
+    /// `extDataHash` with no uniqueness check, exactly as in SPP (docs/spec.md A).
     function _verifyProof(Proof calldata proof) internal view returns (bool) {
         _validateGvkCiphertextCounts(proof);
         _validatePublicInputs(proof);
@@ -632,7 +632,7 @@ contract ShieldedPool is MerkleTreeWithHistory {
         emit NewCommitment(proof.outputCommitment1, idx1, extData.encryptedOutput1, proof.outputGvkCiphertexts[1]);
     }
 
-    // ========== Bridge (SPEC.md Part B) ==========
+    // ========== Bridge (docs/spec.md Part B) ==========
 
     modifier onlyRootPoster() {
         if (msg.sender != rootPoster) revert NotRootPoster();

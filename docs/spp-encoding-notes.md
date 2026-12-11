@@ -1,6 +1,6 @@
 # How SPP encodes public inputs, the external-data hash and the tree
 
-Notes from Phase 0, for porting SPP's pool to Ethereum and writing `SPEC.md`. Everything here is read from SPP at commit `9bc3a78b` (pinned in `VERSIONS.md`) and checked where noted. Links go to that commit.
+Notes from Phase 0, for porting SPP's pool to Ethereum and writing `docs/spec.md`. Everything here is read from SPP at commit `9bc3a78b` (pinned in `docs/versions.md`) and checked where noted. Links go to that commit.
 
 Base: https://github.com/NethermindEth/stellar-private-payments/blob/9bc3a78b90c84b144e86af04c9c331a684f528dd/
 
@@ -45,7 +45,7 @@ ext_data_hash = keccak256( XDR( ScVal::Map {
 Soroban serializes a struct as an XDR map **sorted alphabetically by field name**, which is the order above. SPP's off-chain copy builds the same map by hand ([`sdk/native/src/chain/ext_data_hash.rs`](https://github.com/NethermindEth/stellar-private-payments/blob/9bc3a78b90c84b144e86af04c9c331a684f528dd/sdk/native/src/chain/ext_data_hash.rs)). The pool recomputes it and rejects a mismatch with `WrongExtHash` before verifying.
 
 - The circuit treats `extDataHash` as an opaque field element. Each chain can therefore hash its own `ExtData` its own way, as long as the contract and the client agree.
-- **For Ethereum we need our own definition.** Reproducing Soroban XDR in Solidity would be pointless. The Ethereum encodings, which also bind `block.chainid`, are fixed in `SPEC.md` B11.
+- **For Ethereum we need our own definition.** Reproducing Soroban XDR in Solidity would be pointless. The Ethereum encodings, which also bind `block.chainid`, are fixed in `docs/spec.md` B11.
 - SPP's `ExtData` has **no relayer or fee field**. The circuit comment says `publicAmount = extAmount - fee`, but no fee exists anywhere. A relayer that gets paid needs a format change on both chains.
 
 ## 3. Public amount
@@ -116,10 +116,10 @@ SPP's on-chain `Groth16Proof` is 256 bytes, `A (64) ‖ B (128) ‖ C (64)`, big
 
 The same 256 bytes can therefore go to both chains: split them into `uint256[2] a, uint256[2][2] b, uint256[2] c` with no reordering.
 
-## 9. Open points for `SPEC.md` and the team
+## 9. Open points for `docs/spec.md` and the team
 
 1. **Nonce uniqueness:** follow SPP (`nonce = ext_data_hash`, no uniqueness check) or add a used-nonce set on both chains (§4).
 2. **Ethereum `ExtData` hash** format (§2), and whether `ExtData` gets a relayer fee field.
-3. **Bridge message `C`:** `Poseidon2(TAG_BRIDGE, …)` with 8 inputs doesn't fit SPP's construction. SPP puts the tag last and chains `Poseidon2(3)` for long inputs, so `SPEC.md` should fix the exact chaining. New tags start at 0x07.
+3. **Bridge message `C`:** `Poseidon2(TAG_BRIDGE, …)` with 8 inputs doesn't fit SPP's construction. SPP puts the tag last and chains `Poseidon2(3)` for long inputs, so `docs/spec.md` should fix the exact chaining. New tags start at 0x07.
 4. **Field encodings:** SPP never turns an address into a field element. Addresses only enter the proof through the external-data hash. The bridge needs explicit encodings for chain IDs, deadline buckets and (if used) the Stellar and Ethereum addresses.
 5. **Licenses:** the snarkjs-generated Solidity verifiers are GPL-3.0.

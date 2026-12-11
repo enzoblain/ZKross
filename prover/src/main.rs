@@ -1,11 +1,11 @@
 //! zkross-prover CLI (JSON request file in, JSON on stdout):
 //!   build-transact   <req.json>   inputs for policy_tx_2_2_gvk_T
-//!   build-bridge-out <req.json>   inputs for bridge_out (SPEC.md B8)
-//!   build-bridge-in  <req.json>   inputs for bridge_in (SPEC.md B8)
+//!   build-bridge-out <req.json>   inputs for bridge_out (docs/spec.md B8)
+//!   build-bridge-in  <req.json>   inputs for bridge_in (docs/spec.md B8)
 //!   prove <inputs.json> --pk <file> --graph <file> --r1cs <file>
 //!   pubkey <sk>                   SPP note public key
 //!   commitment <amount> <pk> <blinding>   SPP note commitment
-//!   bridge-message <req.json>     C and its claim nullifier (SPEC.md B3, B4)
+//!   bridge-message <req.json>     C and its claim nullifier (docs/spec.md B3, B4)
 //!   admin-key <d_priv>            the admin's Global View Key D
 //!   decrypt <req.json>            admin decryption of GVK ciphertexts
 //!   tree-root <req.json>          root of {levels, leaves}

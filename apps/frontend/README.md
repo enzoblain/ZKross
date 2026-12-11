@@ -66,7 +66,7 @@ hide note amounts and owners inside each pool and the public link between a
 bridge out and its claim. The configured Global View Key can decrypt every
 note; the frontend bundles no private key, and the Admin page holds a pasted
 view key in memory only. The privacy page in the app and the main
-[README](../../README.md#privacy-model) give the full model.
+[README](../../README.md#security) give the full model.
 
 Brand assets in `public/brand` come from the official Ethereum and Stellar
 properties. ZKross is not affiliated with, sponsored by, or endorsed by the

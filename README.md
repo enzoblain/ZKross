@@ -1,6 +1,9 @@
 # ZKross
 
-**A private USDC bridge between Stellar and Ethereum, with built-in auditability.**
+**A private USDC bridge between Stellar and Ethereum, auditable through a Global View Key.**
+
+[![ci](https://github.com/enzoblain/ZKross/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/enzoblain/ZKross/actions/workflows/ci.yml)
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 
 ZKross moves USDC between Stellar and Ethereum without publicly linking the
 two sides: nobody watching the chains can tell which deposit on one chain
@@ -9,43 +12,47 @@ proofs, generated in the user's browser, replace that public trail. At the
 same time, every private note is encrypted to an auditor key, so a designated
 authority can still trace all funds.
 
-Built during **HackMeridian** on top of
+It is built on
 [Stellar Private Payments](https://github.com/NethermindEth/stellar-private-payments)
-(SPP), Nethermind's shielded pool for Stellar, and inspired by
-[ProofBridge](https://docs.pfbridge.xyz).
+(SPP), Nethermind's shielded pool for Stellar, and its bridge messages are
+inspired by [ProofBridge](https://docs.pfbridge.xyz).
 
 > **Testnet only.** ZKross runs on Stellar testnet and Ethereum Sepolia with
-> Circle's testnet USDC. It is a hackathon prototype: unaudited, with trusted
-> testnet services. Never use it with real funds or mainnet keys.
+> Circle's testnet USDC. It is unaudited and relies on trusted operator
+> services. Never use it with real funds or mainnet keys.
 
-**Public testnet beta:** <https://zkross.pages.dev>, deployed from `main`
-(see [`docs/deployment.md`](docs/deployment.md)).
-
-**Sprint completion report:** the evidence for each deliverable of the
-Stellar Instawards sprint is in
-[`docs/reports/instawards-2026-12.md`](docs/reports/instawards-2026-12.md).
-
----
+- **Public testnet beta:** <https://zkross.pages.dev>, deployed from `main`
+  ([`docs/deployment.md`](docs/deployment.md))
+- **User guide:** [`docs/user-guide.md`](docs/user-guide.md)
+- **Groth16 on Soroban reference:**
+  [enzoblain/Groth16-Soroban](https://github.com/enzoblain/Groth16-Soroban)
 
 ## Contents
 
-- [Why ZKross](#why-zkross)
-- [Use cases](#use-cases)
+- [Status](#status)
+- [The problem](#the-problem)
+- [The solution](#the-solution)
 - [How it works](#how-it-works)
 - [Using the app](#using-the-app)
-- [Privacy model](#privacy-model)
 - [Architecture](#architecture)
-- [Deployed contracts](#deployed-contracts)
+- [Security](#security)
 - [Getting started](#getting-started)
-- [Deploying for free](#deploying-for-free)
-- [Testing](#testing)
-- [Repository layout](#repository-layout)
-- [Team and acknowledgements](#team-and-acknowledgements)
+- [Development](#development)
+- [Project structure](#project-structure)
+- [Roadmap](#roadmap)
+- [History and acknowledgements](#history-and-acknowledgements)
 - [License](#license)
 
----
+## Status
 
-## Why ZKross
+Both pools are deployed on the testnets and the public beta is live. The
+current work is the Stellar Instawards sprint (December 2026): a persistent
+event indexer, security hardening, the public beta and a standalone
+"Groth16 on Soroban" reference. The evidence for each deliverable is in
+[`docs/reports/instawards-2026-12.md`](docs/reports/instawards-2026-12.md),
+and the task breakdown in [`docs/roadmap.md`](docs/roadmap.md).
+
+## The problem
 
 Public blockchains make every transfer traceable forever. Moving USDC from a
 Stellar account to an Ethereum account usually ties the two addresses
@@ -53,7 +60,12 @@ together for anyone to see: amounts, timing, counterparties and balances.
 That makes them hard to use for salaries, supplier payments or treasury moves.
 
 Fully anonymous systems solve this by hiding everything, which makes them
-unusable for regulated actors. ZKross takes a middle path:
+unusable for regulated actors.
+
+## The solution
+
+ZKross takes a middle path: private towards the public, fully visible to one
+auditor.
 
 | | Public bridge | Anonymous mixer | **ZKross** |
 | --- | --- | --- | --- |
@@ -61,7 +73,7 @@ unusable for regulated actors. ZKross takes a middle path:
 | The public sees balances and internal transfers | Yes | No | **No** |
 | An auditor can trace every transfer | Yes (so can everyone) | No | **Yes, only the auditor** |
 
-## Use cases
+What it is for:
 
 - **Cross-chain treasury moves.** A company moves USDC from its Stellar
   operations to its Ethereum operations without exposing its positions,
@@ -77,8 +89,6 @@ unusable for regulated actors. ZKross takes a middle path:
 
 ## How it works
 
-### The idea in one paragraph
-
 Each chain has a **private pool** that holds USDC. When you deposit, your
 USDC becomes a **note**: a sealed envelope that only you can open, recorded
 on-chain as an unreadable fingerprint. To bridge, your browser proves "I own
@@ -88,8 +98,6 @@ messages to the other chain, where a second proof claims a new envelope of the
 same value, again without saying which message it comes from. The
 destination pool pays out of the liquidity it already holds, so no tokens
 are minted or wrapped.
-
-### A transfer, step by step
 
 ```mermaid
 sequenceDiagram
@@ -129,8 +137,6 @@ If a message is not claimed before its deadline (2 to 48 hours), it is
 **refunded** to the sender as a note on the source chain. Funds are never
 stuck.
 
-### Key concepts
-
 | Concept | In short |
 | --- | --- |
 | **Note** | A private piece of value (amount + owner + random blinding), stored on-chain only as a commitment. Your private balance is the sum of your notes. |
@@ -143,7 +149,7 @@ stuck.
 
 ## Using the app
 
-Step-by-step with screenshots: [`docs/user-guide.md`](docs/user-guide.md).
+Step by step with screenshots: [`docs/user-guide.md`](docs/user-guide.md).
 
 You need **MetaMask** on Sepolia and/or **Freighter** on Stellar testnet, and
 some testnet USDC from [Circle's faucet](https://faucet.circle.com) (20 USDC
@@ -157,9 +163,9 @@ every 2 hours per address and chain). Stellar accounts need a USDC trustline.
 | **Activity** | Your transfers, stored in this browser, with explorer links. Unfinished transfers resume here. Export a backup of your notes. |
 | **Privacy** | What is hidden and what stays public. |
 | **Compliance** | How the auditor's Global View Key works. |
-| **Admin** | Every pool transaction on both chains, as the public sees it and, with the view key, as the auditor sees it. Reads the local indexer when it runs, so transfers older than Stellar RPC's 7 days stay listed (the page says where its data came from). |
+| **Admin** | Every pool transaction on both chains, as the public sees it and, with the view key, as the auditor sees it. Reads the indexer when it runs, so transfers older than Stellar RPC's 7 days stay listed (the page says where its data came from). |
 
-**A first transfer**
+A first transfer:
 
 1. Connect a wallet and make it your identity (one signature, no transaction).
 2. Open **Bridge**, choose Stellar → Sepolia (or the reverse) and an amount.
@@ -177,7 +183,66 @@ every 2 hours per address and chain). Stellar accounts need a USDC trustline.
 > Stellar notes older than about 7 days, which the public Stellar RPC no longer
 > serves, can only come from an Activity backup.
 
-## Privacy model
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Browser
+        UI[Web app] --> PR[Groth16 prover<br/>WASM worker]
+        UI --> W[MetaMask / Freighter]
+    end
+    subgraph Stellar testnet
+        SP[Soroban pool<br/>pool-gvk + bridge]
+    end
+    subgraph Ethereum Sepolia
+        EP[ShieldedPool.sol<br/>+ bridge]
+    end
+    subgraph Services
+        RL[Relayer]
+        RP[Root poster]
+        RA[Refund attester]
+        IX[Indexer]
+    end
+    W -- deposits --> SP & EP
+    UI -- proofs --> RL
+    UI -- history --> IX
+    RL --> SP & EP
+    RP -- outbox roots --> SP & EP
+    RA -- refunds --> SP & EP
+    IX -- events --- SP & EP
+```
+
+| Layer | Technology |
+| --- | --- |
+| Circuits | Circom, Groth16 on BN254, Poseidon2. SPP's `policy_tx_2_2_gvk_T` (2 notes in, 2 out, traceable view key) plus our `bridge_out` and `bridge_in` |
+| Stellar contracts | Soroban (Rust): SPP's `pool-gvk` extended with the bridge, the outbox tree, refunds and liquidity |
+| Ethereum contracts | Solidity (Foundry): `ShieldedPool`, a function-for-function port of SPP's pool plus the same bridge, with snarkjs-exported verifiers and a Poseidon2 that matches SPP's |
+| Prover | Rust (`zkross-prover`) on SPP's SDK, compiled to WebAssembly for the browser |
+| Services | TypeScript: relayer, root poster, refund attester ([`docs/operations.md`](docs/operations.md)); event indexer on SQLite ([`docs/indexer.md`](docs/indexer.md)) |
+| Web app | React, TypeScript, Vite, Tailwind |
+
+The same circuits and proving keys are used on both chains. Every format
+(bridge message, nullifiers, decimals, deadlines, encodings) is specified in
+[`docs/spec.md`](docs/spec.md), with test vectors checked in Rust, Circom and
+Solidity; the components and data flows are in
+[`docs/architecture.md`](docs/architecture.md).
+
+**Decimals.** USDC has 7 decimals on Stellar and 6 on Ethereum. Bridge
+messages carry 6-decimal amounts, so every bridged amount exists on both
+chains; a leftover seventh digit stays in the sender's change note and is
+never rounded away.
+
+### Deployed contracts
+
+| | Stellar testnet | Ethereum Sepolia |
+| --- | --- | --- |
+| Pool | [`CBVC37MF…GKRS`](https://stellar.expert/explorer/testnet/contract/CBVC37MFGWDBTLAEGTEYPTTQDUO7KDVDD5RHWZVYN6BYOY3RTDLBGKRS) | [`0xD8fb…36F6`](https://sepolia.etherscan.io/address/0xD8fbbCEeeeFb17a6970Eb7e920efb57fFDEe36F6) |
+| USDC | Circle `USDC:GBBD47IF…LFLA5` (SAC `CBIELTK6…DAMA`) | Circle [`0x1c7D…7238`](https://sepolia.etherscan.io/address/0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238) |
+
+Every address, including the verifiers, is in [`deployments.json`](deployments.json),
+which the app, the services and the deploy scripts read.
+
+## Security
 
 **Hidden from the public**
 
@@ -207,60 +272,14 @@ every 2 hours per address and chain). Stellar accounts need a USDC trustline.
 - A single-party trusted setup for the Groth16 keys.
 
 The full list of actors, assets, threats and accepted risks is in
-[`docs/security/threat-model.md`](docs/security/threat-model.md).
+[`docs/security/threat-model.md`](docs/security/threat-model.md); the
+hardening work (adversarial tests on both chains, circuit mutation tests,
+resource costs) is summed up in
+[`docs/security/report.md`](docs/security/report.md).
 
-## Architecture
-
-```mermaid
-flowchart LR
-    subgraph Browser
-        UI[Web app] --> PR[Groth16 prover<br/>WASM worker]
-        UI --> W[MetaMask / Freighter]
-    end
-    subgraph Stellar testnet
-        SP[Soroban pool<br/>pool-gvk + bridge]
-    end
-    subgraph Ethereum Sepolia
-        EP[ShieldedPool.sol<br/>+ bridge]
-    end
-    subgraph Services
-        RL[Relayer]
-        RP[Root poster]
-        RA[Refund attester]
-    end
-    W -- deposits --> SP & EP
-    UI -- proofs --> RL
-    RL --> SP & EP
-    RP -- outbox roots --> SP & EP
-    RA -- refunds --> SP & EP
-```
-
-| Layer | Technology |
-| --- | --- |
-| Circuits | Circom, Groth16 on BN254, Poseidon2. SPP's `policy_tx_2_2_gvk_T` (2 notes in, 2 out, traceable view key) plus our `bridge_out` and `bridge_in` |
-| Stellar contracts | Soroban (Rust): SPP's `pool-gvk` extended with the bridge, the outbox tree, refunds and liquidity |
-| Ethereum contracts | Solidity (Foundry): `ShieldedPool`, a function-for-function port of SPP's pool plus the same bridge, with snarkjs-exported verifiers and a Poseidon2 that matches SPP's |
-| Prover | Rust (`zkross-prover`) on SPP's SDK, compiled to WebAssembly for the browser |
-| Services | TypeScript: relayer, root poster, refund attester |
-| Web app | React, TypeScript, Vite, Tailwind |
-
-The same circuits and proving keys are used on both chains. The design is
-in [`PLAN.md`](PLAN.md) and every format (bridge message, nullifiers,
-decimals, deadlines, encodings) is specified in [`SPEC.md`](SPEC.md).
-
-**Decimals.** USDC has 7 decimals on Stellar and 6 on Ethereum. Bridge
-messages carry 6-decimal amounts, so every bridged amount exists on both
-chains; a leftover seventh digit stays in the sender's change note and is
-never rounded away.
-
-## Deployed contracts
-
-| | Stellar testnet | Ethereum Sepolia |
-| --- | --- | --- |
-| Pool | [`CBVC37MF…GKRS`](https://stellar.expert/explorer/testnet/contract/CBVC37MFGWDBTLAEGTEYPTTQDUO7KDVDD5RHWZVYN6BYOY3RTDLBGKRS) | [`0xD8fb…36F6`](https://sepolia.etherscan.io/address/0xD8fbbCEeeeFb17a6970Eb7e920efb57fFDEe36F6) |
-| USDC | Circle `USDC:GBBD47IF…LFLA5` (SAC `CBIELTK6…DAMA`) | Circle [`0x1c7D…7238`](https://sepolia.etherscan.io/address/0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238) |
-
-Every address, including the verifiers, is in [`deployments.json`](deployments.json).
+To report a vulnerability, contact the maintainer privately
+([@enzoblain](https://github.com/enzoblain)) rather than opening a public
+issue.
 
 ## Getting started
 
@@ -268,208 +287,81 @@ Every address, including the verifiers, is in [`deployments.json`](deployments.j
 
 Node.js 20+, and to build or deploy: Rust 1.97.1 (`wasm32-unknown-unknown`),
 `wasm-bindgen-cli` 0.2.128, Foundry, the Stellar CLI and Circom. Exact versions
-are in [`VERSIONS.md`](VERSIONS.md). Linux, macOS or WSL2.
+are in [`docs/versions.md`](docs/versions.md). Linux or macOS; on Windows,
+WSL2 (see below).
 
 Testnet keys for the services come from `scripts/testnet/create-accounts.sh`
-and live in the git-ignored `.env` at the repo root.
+and live in the git-ignored `.env` at the repository root (variables listed in
+[`.env.example`](.env.example)).
 
 ### Run everything
 
 ```sh
 npm install
-npm start                    # bridge service (relayer + root poster), indexer and the site
-npm start -- --site-only     # only the site
-npm start -- --service-only  # only the service
+bash scripts/build/stage-zk.sh  # once, and after any change to prover/: browser prover and circuit files
+npm start                       # bridge service (relayer + root poster), indexer and the site
+npm start -- --site-only        # only the site
+npm start -- --service-only     # only the service
 ```
 
 The site opens on <http://127.0.0.1:5173>, the relayer listens on
 <http://127.0.0.1:8788> and the event indexer on <http://127.0.0.1:8790>.
-To keep the indexer running in the background on macOS (it then survives a
-closed terminal and a reboot, and `npm start` reuses it):
-`bash scripts/indexer/launchd.sh install` (details in
-[`docs/indexer.md`](docs/indexer.md)). `scripts/dev.sh` first checks what is missing
-(`.env`, the browser prover files, a busy port) and says
-how to fix it. Ctrl+C stops everything.
+`scripts/dev.sh` first checks what is missing (`.env`, the browser prover
+files, a busy port) and says how to fix it. Ctrl+C stops everything.
 
-The browser prover and circuit files must be staged once in
-`apps/frontend/public/zk`: `bash scripts/build/stage-zk.sh` (or
-`scripts/build/sync-frontend.sh` for the WSL build mirror). Without them the
-site loads but cannot generate proofs. Rebuild them with the same command after any change to `prover/`: a stale build lacks `encryptionKey`. The refund attester runs separately:
-`npm run refund-attester` in `services/bridge`.
+Without the staged prover files in `apps/frontend/public/zk` the site loads
+but cannot generate proofs; a stale build lacks `encryptionKey`. The refund
+attester runs separately: `npm run refund-attester` in `services/bridge`. To
+keep the indexer running in the background on macOS:
+`bash scripts/indexer/launchd.sh install` ([`docs/indexer.md`](docs/indexer.md)).
+What each service does and how it is configured is in
+[`docs/operations.md`](docs/operations.md).
 
 ### Windows (WSL2)
 
 The scripts and the build chain (Rust, circuits, Foundry, Stellar CLI) target
-Linux and macOS, so on Windows use **WSL2** (Ubuntu). Inside WSL, the steps
-are the same as on Linux:
+Linux and macOS, so on Windows use **WSL2** (Ubuntu); inside it, the steps are
+the same as above.
 
-```sh
-npm install
-bash scripts/build/stage-zk.sh   # once: browser prover and circuit files
-npm start
-```
-
-- Clone the repo inside the WSL file system (for example `~/zkross`), not
-  under `C:\` or OneDrive (`/mnt/c/...`): builds there are very slow and
-  OneDrive would sync the generated files. If the repo has to stay on the
-  Windows side, `scripts/build/sync-frontend.sh` and `sync-spp.sh` build in a
+- Clone the repository inside the WSL file system (for example `~/zkross`),
+  not under `C:\` or OneDrive (`/mnt/c/...`): builds there are very slow and
+  OneDrive would sync the generated files. If it has to stay on the Windows
+  side, `scripts/build/sync-frontend.sh` and `sync-spp.sh` build in a
   WSL-native mirror (`~/zkross-build`) instead.
 - Open the site in your Windows browser at <http://127.0.0.1:5173>: WSL2
   forwards `localhost`, so MetaMask and Freighter work as usual.
 - Native Windows (PowerShell) is not supported.
 
-### Services in detail
+### Deploying
 
-Every service has a `GET /health` route and `.github/workflows/uptime.yml`
-probes them; see [`docs/operations.md`](docs/operations.md).
-
-- **Relayer** (`POST /relay`, `GET /status/:hash`, `GET /health`). Relays only
-  withdrawals, private transfers, bridge outs and claims to the two ZKross
-  pools, never deposits. Simulates first, caps gas and fees, rate-limits per
-  IP and answers only the site's origins. Fee: 0 on testnet. Settings:
-  `ZKROSS_RELAYER_PORT`, `ZKROSS_RELAYER_HOST`, `ZKROSS_RELAYER_ORIGINS`,
-  `ZKROSS_RELAYER_MAX_GAS`, `ZKROSS_RELAYER_MAX_FEE`, `ZKROSS_RELAYER_RATE`,
-  `ZKROSS_RELAYER_TRUST_PROXY` (behind a proxy, rate-limit by the last
-  `X-Forwarded-For` address, the one the proxy added).
-- **Pool reads.** The services read the Stellar pool by simulating as the
-  CLI identity `zkross-reader` (`ZKROSS_STELLAR_READER_IDENTITY`), an account
-  with no pool role created by `create-accounts.sh`, never as the pool admin.
-  On a server whose `.env` has no `STELLAR_READER_SECRET`, `server-setup.sh`
-  uses the root poster's key for it (harmless for simulations, but then the
-  reader does have a role). Empty variables in `.env` count as unset.
-- **Root poster.** Copies each outbox root to the other chain, reading Sepolia
-  at the block `ZKROSS_ETH_ROOT_BLOCK` names: `finalized` (default, about 15
-  minutes, can't be reorged away), `safe` (about 7 to 12 minutes) or a number
-  of blocks below the head such as `3` (about a minute, testnet only: a reorg
-  past it would let a claim spend liquidity for a vanished bridge out). No
-  claim can happen while it is stopped. Before posting, it checks the root
-  against the outbox the indexer (`ZKROSS_INDEXER_URL`, default
-  `http://127.0.0.1:8790`) rebuilt from the pool's events, and posts nothing
-  while the indexer disagrees or reports a root-check mismatch.
-- **Refund attester.** Settles messages that were not claimed, one hour after
-  their deadline. It lists unsettled bridge outs from the indexer, confirms
-  each is pending on its pool, reads Sepolia claims at the finalized block,
-  and pays Sepolia settlements from its own key (`SEPOLIA_ATTESTER_KEY`). A
-  message that fails is logged and retried next round.
-- **Settlement audit.** `npm run audit-settlements` in `services/bridge`, run
-  by the holder of the Global View Key (`ZKROSS_GVK_PRIV`): flags every
-  refunded message whose claim nullifier was spent on the other chain, and
-  exits 1 if there is one.
-
-### Building the site for hosting
-
-```sh
-cd apps/frontend && npm run build   # static site in dist/ (about 55 MB with zk/)
-```
-
-`dist/` is a plain static site. Serve `.wasm` as `application/wasm`; for a
-sub-path, build with `npm run build -- --base=/path/`.
-
-### Deploying the pools
-
+The beta deploys itself from `main` through GitHub Actions (site on
+Cloudflare Pages, services on a VM); hosting your own copy, the workflows and
+their secrets are in [`docs/deployment.md`](docs/deployment.md).
 `scripts/testnet/deploy-stellar.sh` and `scripts/testnet/deploy-sepolia.sh`
 deploy the pools and update `deployments.json`.
 
-## Deploying for free
+## Development
 
-The contracts already run on the testnets. Two parts need hosting: the
-**site** (static files) and the **bridge service** (a process that runs
-continuously, holds testnet keys and serves the relayer over HTTPS). Both fit
-in free plans; check each provider's current terms, as free tiers change.
-
-| Part | Where (free) | Why |
-| --- | --- | --- |
-| Site | [Cloudflare Pages](https://pages.cloudflare.com) | Static hosting, unlimited bandwidth, files up to 25 MiB (ours: 14 MB max), serves `.wasm` correctly |
-| Bridge service | [Oracle Cloud Always Free](https://www.oracle.com/cloud/free/) VM | A real Linux VM with no time limit |
-| | or an [AWS](https://aws.amazon.com/free/) / Google Cloud free-tier VM | Fine for the hackathon; AWS's free offer for new accounts is time-limited credits |
-| | or your own machine | Fine for a live demo, as long as it stays on |
-
-Hosts that put free services to sleep do not work for the bridge service:
-while it sleeps, no root is posted and transfers wait.
-
-**1. The bridge service, on an Ubuntu VM** (22.04 or later, x86_64 or arm64)
+Run `git config core.hooksPath .githooks` once after cloning: the hooks check
+commit messages (Conventional Commits), block secrets and junk files, and
+refuse commits and pushes on `main`.
 
 ```sh
-git clone https://github.com/enzoblain/ZKross.git && cd ZKross   # main
-# from your machine: scp .env <vm>:ZKross/.env
-bash scripts/deploy/server-setup.sh https://zkross.pages.dev
-```
-
-It installs Node.js, the Stellar CLI and Caddy, imports the service's
-Stellar identities from `.env`, starts the service under systemd (restarted
-on failure and at boot), and serves the relayer over HTTPS at
-`https://<public IP>.sslip.io` (no domain needed; pass your own domain as a
-second argument). Open ports 80 and 443 in the cloud firewall (Oracle: the
-VCN security list; AWS: the security group). The server needs only the
-service's keys: the pool admin's Stellar key never has to be on it. Logs:
-`journalctl -u zkross-bridge -f`.
-
-**2. The site, on Cloudflare Pages** (from your machine)
-
-```sh
-VITE_RELAYER_URL=https://<public IP>.sslip.io bash scripts/deploy/site.sh
-```
-
-It stages the prover if needed, builds the site with the relayer's address,
-and uploads it with Cloudflare's `wrangler` (it asks you to log in the first
-time and creates the `zkross` project). If the site's final address differs
-from the one given to `server-setup.sh`, update `ZKROSS_RELAYER_ORIGINS` in the
-server's `.env` and run `sudo systemctl restart zkross-bridge`.
-
-### CI/CD (GitHub Actions, `main` only)
-
-Merging into `main` releases. Details, and how the indexer gets its public
-URL: [`docs/deployment.md`](docs/deployment.md).
-
-| Workflow | Runs on | Does |
-| --- | --- | --- |
-| `ci.yml` | pull requests, pushes to `main` | Site lint, types, tests and build; relayer and indexer tests (with throwaway keys); `forge test`; `cargo test -p pool-gvk` |
-| `deploy-site.yml` | pushes to `main` | Builds the prover, circuits and site, publishes to Cloudflare Pages |
-| `deploy-service.yml` | pushes to `main` touching the services | SSHes to the VM: pulls `main`, `npm ci`, restarts the bridge service, and the refund attester and indexer when installed there |
-
-Each deploy is skipped, not failed, while its secrets are missing.
-
-Set them up in **Settings → Secrets and variables → Actions**:
-
-| Name | Kind | Value |
-| --- | --- | --- |
-| `CLOUDFLARE_API_TOKEN` | secret | A Cloudflare API token with *Cloudflare Pages: Edit* |
-| `CLOUDFLARE_ACCOUNT_ID` | secret | Your Cloudflare account ID |
-| `VITE_RELAYER_URL` | variable | The relayer's `https://` address |
-| `VITE_INDEXER_URL` | variable | Optional: the indexer's public `https://` address; unset, the site reads the chains over RPC only |
-| `CLOUDFLARE_PAGES_PROJECT` | variable | Optional, default `zkross` |
-| `VM_SSH_KEY` | secret | A private key used only for deploys (its public key in the VM's `~/.ssh/authorized_keys`) |
-| `VM_KNOWN_HOSTS` | secret | The output of `ssh-keyscan <vm>` |
-| `VM_HOST`, `VM_USER` | variables | The VM's address and user (e.g. `ubuntu`) |
-| `VM_REPO_DIR` | variable | Optional, default `ZKross` (in the user's home) |
-
-The testnet keys never go to GitHub: they stay in the VM's `.env`. Pull
-requests from forks run the CI but never deploy.
-
-## Testing
-
-```sh
-cd apps/frontend && npm test                          # web app: flows with fake pools and prover
-cd contracts/ethereum && forge test                   # Ethereum pool and bridge
-npm run test:stellar                                  # Stellar pool and bridge, with the adversarial suite
+npm test                        # web app: flows with fake pools and prover
+npm run test:ethereum           # Ethereum pool and bridge (forge test)
+npm run test:stellar            # Stellar pool and bridge, with the adversarial suite
+npm test --prefix services/bridge  # relayer, root poster, refund attester (needs the .env keys)
+npm run test:indexer            # indexer: ingestion on recorded data, trees and API
+npm run test:groth16-example    # standalone Groth16-on-Soroban example (needs circom)
+node scripts/circuits/mutate.mjs   # bridge circuits: each constraint removed must make its test fail
 cd spp && cargo test -p circuits --release prove_bridge  # bridge circuits with real proofs
-cd services/bridge && npm test                        # relayer (needs the .env keys)
-npm run test:indexer                                  # indexer: ingestion on recorded ledgers, pages and logs; trees and API against recorded Sepolia roots
-npm run test:groth16-example                          # standalone Groth16-on-Soroban example: setup (needs circom), encoder, contract
-node scripts/circuits/mutate.mjs                      # bridge circuits: each constraint removed must make its test fail
+scripts/ci.sh "<pull request title>"  # the CI's checks on this machine (--all adds the slow ones)
 ```
 
 The mutation check needs Circom 2.2.3 and the SPP tree with circomlib under
-`$ZKROSS_BUILD/spp` (`scripts/build/sync-spp.sh` and a circuit build set it up);
-CI runs it on every change to `spp/circuits/` or `scripts/circuits/` and checks
-that the committed `scripts/circuits/mutation-report.md` is the one it writes.
-The threat model (`docs/security/threat-model.md`, section 8) lists the
-mutations and their tests.
-
-The adversarial Stellar tests (`spp/contracts/pool-gvk/src/test_adversarial.rs`)
-are the cases of the threat model's test plan
-([`docs/security/threat-model.md`](docs/security/threat-model.md), section 8).
-The view-key and malformed-proof cases use real proofs committed in
+`$ZKROSS_BUILD/spp` (`scripts/build/sync-spp.sh` and a circuit build set it
+up); CI checks that the committed `scripts/circuits/mutation-report.md` is the
+one it writes. The adversarial Stellar tests use real proofs committed in
 `test_adversarial_fixtures.rs`; `node scripts/security/soroban-proof-fixtures.mjs`
 regenerates them after a change to the circuits, the keys or the test pool.
 
@@ -483,48 +375,54 @@ ZKROSS_REPO=$PWD npx tsx scripts/e2e/testnet.ts --relayer   # 1 USDC each way th
 The script deposits, bridges, waits for the root, claims and withdraws to a
 fresh address in both directions, prints every transaction link, then
 decrypts every note with the view key and links each bridge out to its claim.
-With `--relayer`, it also checks on-chain that the relayer, never a user,
-sent each transaction. It resumes where it stopped.
+It resumes where it stopped.
 
-## Repository layout
+**Contributing.** Every change goes through a pull request: a branch per
+change (`<type>/<topic>`, from the milestone's `feature/<name>` branch when
+there is one), a Conventional Commits title (`feat(services): ...`, the scope
+being the top folder or `docs`, `ci`, `repo`), squash-merged once the `ci`
+check passes. The agent rules are in [`CLAUDE.md`](CLAUDE.md) and
+[`docs/agents/`](docs/agents/).
 
-```
-apps/frontend/        Web app (React + Vite)
-contracts/ethereum/   Foundry project: ShieldedPool, verifiers, Poseidon2, Merkle tree
-spp/                  SPP at a pinned commit, with the Stellar bridge and the bridge circuits
-prover/               zkross-prover (Rust) and its WebAssembly build
-services/bridge/      Relayer, root poster, refund attester
-services/indexer/     Persistent indexer: both pools' event history in SQLite, verified trees and a read-only HTTP API (see docs/indexer.md)
-scripts/              Build, deployment, end-to-end and dev scripts
-examples/groth16-soroban/  Standalone "Groth16 on Soroban" reference: Circom circuit, browser prover, Soroban verifier, Freighter
-PLAN.md               Build plan and design decisions
-SPEC.md               Formats, encodings and test vectors
-VERSIONS.md           Pinned versions, including the SPP commit and our changes to it
-deployments.json      Deployed addresses
-```
+## Project structure
+
+| Folder | Role | Language |
+| --- | --- | --- |
+| `spp/` | SPP at a pinned commit (git subtree), with our Stellar bridge and bridge circuits ([`docs/versions.md`](docs/versions.md) lists our changes) | Rust, Circom |
+| `contracts/ethereum/` | Foundry project: `ShieldedPool`, verifiers, Poseidon2, Merkle tree | Solidity |
+| `prover/` | `zkross-prover` and its WebAssembly build for the browser | Rust |
+| `services/bridge/` | Relayer, root poster, refund attester | TypeScript |
+| `services/indexer/` | Both pools' event history in SQLite, verified trees, read-only HTTP API | TypeScript |
+| `apps/frontend/` | Web app | React, TypeScript |
+| `examples/groth16-soroban/` | Standalone "Groth16 on Soroban" reference, also published as [enzoblain/Groth16-Soroban](https://github.com/enzoblain/Groth16-Soroban) | Circom, Rust, JS |
+| `scripts/` | Build, deploy, testnet, end-to-end, circuit mutation and dev scripts | Shell, JS, TS |
+| `docs/` | Specification, architecture, operations, security, roadmap, reports | Markdown |
+| `deployments.json` | Deployed contract addresses, read by the app, the services and the scripts | JSON |
 
 An experimental Circle CCTP track is kept apart on the
 [`cctp-experimental`](https://github.com/enzoblain/ZKross/tree/cctp-experimental)
 branch.
 
-`examples/groth16-soroban/` is also published as its own repository,
-[enzoblain/Groth16-Soroban](https://github.com/enzoblain/Groth16-Soroban), with its own CI:
-start there to verify a Groth16 proof on Soroban without the rest of ZKross.
+## Roadmap
 
-## Team and acknowledgements
+Milestones and tasks are in [`docs/roadmap.md`](docs/roadmap.md). Beyond the
+current sprint, the main open items are a trust-minimised root poster
+(threshold posters or a light client), a refund path that does not need an
+attester, and a multi-party trusted setup; see the accepted risks of the
+[threat model](docs/security/threat-model.md).
 
-Built at HackMeridian by:
+## History and acknowledgements
 
-- **Emin** ([@EminBgA](https://github.com/EminBgA))
-- **Romain** ([@Romainwerrr](https://github.com/Romainwerrr))
-- **Enzo** ([@enzoblain](https://github.com/enzoblain))
+ZKross started at the HackMeridian 2026 hackathon (October 2026), built by
+Emin ([@EminBgA](https://github.com/EminBgA)), Romain
+([@Romainwerrr](https://github.com/Romainwerrr)) and Enzo
+([@enzoblain](https://github.com/enzoblain)); the hackathon's build plan and
+friction log are kept in [`docs/history/hackathon/`](docs/history/hackathon/).
 
 Thanks to:
 
 - [Nethermind](https://github.com/NethermindEth/stellar-private-payments) for
   Stellar Private Payments, the base of the pools, circuits and tooling
-  (Apache 2.0; its circuit compiler is GPLv3 and compiled circuits are
-  LGPLv3, see `spp/`)
 - [ProofBridge](https://docs.pfbridge.xyz) for the bridge-message design
 - [Circle](https://www.circle.com) for testnet USDC on both chains
 - The [Stellar](https://stellar.org) ecosystem and its
@@ -534,4 +432,5 @@ Thanks to:
 
 ZKross is licensed under the [Apache License 2.0](LICENSE). It includes
 Stellar Private Payments under `spp/`, also Apache 2.0, some parts of which
-carry other licenses; see [`NOTICE`](NOTICE).
+carry other licenses (its circuit compiler is GPLv3 and the compiled circuits
+are LGPLv3); see [`NOTICE`](NOTICE).

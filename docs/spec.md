@@ -10,15 +10,15 @@ Notation: `r` is the BN254 scalar field size. `P2(a, b; tag)` is SPP's 2-input P
 
 | Item | Definition | SPP source |
 | --- | --- | --- |
-| Poseidon2 | BN254, d = 5, 8 full + 56 partial rounds, SPP's constants for t = 2, 3, 4. A hash is one permutation keeping `out[0]`; **the domain tag is the last state element**; more inputs are hashed by chaining `P3`. | [`soroban-utils/src/poseidon2.rs`](contracts/soroban-utils/src/poseidon2.rs), [`sdk/native/src/zk/crypto.rs`](sdk/native/src/zk/crypto.rs) |
+| Poseidon2 | BN254, d = 5, 8 full + 56 partial rounds, SPP's constants for t = 2, 3, 4. A hash is one permutation keeping `out[0]`; **the domain tag is the last state element**; more inputs are hashed by chaining `P3`. | [`soroban-utils/src/poseidon2.rs`](../spp/contracts/soroban-utils/src/poseidon2.rs), [`sdk/native/src/zk/crypto.rs`](../spp/sdk/native/src/zk/crypto.rs) |
 | Merkle node | `compress(l, r) = perm_t2(l, r)[0] + l` | `poseidon2.rs#L25-L58` |
 | Empty leaf | `P3(88, 76, 77; 0)` ("XLM"); level `i+1` is `compress(z_i, z_i)` | `poseidon2.rs#L113-L253` |
-| Tree | depth 20, two leaves per insertion, 90 roots of history | [`pool-core/src/merkle_with_history.rs`](contracts/pool-core/src/merkle_with_history.rs) |
+| Tree | depth 20, two leaves per insertion, 90 roots of history | [`pool-core/src/merkle_with_history.rs`](../spp/contracts/pool-core/src/merkle_with_history.rs) |
 | Note public key | `pk = P2(sk, 0; 0x03)` | `crypto.rs#L150-L152` |
 | Note commitment | `P3(amount, pk, blinding; 0x01)` | `crypto.rs#L83-L91` |
 | Signature | `P3(sk, commitment, pathIndices; 0x04)` | `crypto.rs#L94-L105` |
 | Nullifier | `P3(commitment, pathIndices, signature; 0x02)` | `crypto.rs#L110-L122` |
-| GVK ciphertext | `(R, c1, c2, c3)` of a note `(pk, amount, blinding, salt)` under admin key `D`, with ephemeral scalar from chained `P3(...; 0x05)` over `pk, amount, blinding, salt, D, nonce, idx`, keystream tag `0x06` | [`circuits/src/globalViewKey.circom`](circuits/src/globalViewKey.circom) |
+| GVK ciphertext | `(R, c1, c2, c3)` of a note `(pk, amount, blinding, salt)` under admin key `D`, with ephemeral scalar from chained `P3(...; 0x05)` over `pk, amount, blinding, salt, D, nonce, idx`, keystream tag `0x06` | [`circuits/src/globalViewKey.circom`](../spp/circuits/src/globalViewKey.circom) |
 | Note delivery | X25519-XSalsa20-Poly1305: `ephemeral_pk (32) ‖ nonce (24) ‖ ciphertext+tag`; note plaintext `amount (16 LE) ‖ blinding (32)` | `sdk/native/src/zk/encryption.rs#L397-L470` |
 | Proof | 256 bytes `A ‖ B ‖ C`, big-endian, G2 as `c1 ‖ c0`; the same bytes are the EVM verifier's calldata words | `sdk/native/src/zk/prover.rs#L469-L473` |
 | `transact` public inputs | GVK ciphertexts field-major, then `D, nonce, root, publicAmount, extDataHash, inputNullifier[2], outputCommitment[2]` (30 for `policy_tx_2_2_gvk_T`) | `pool-gvk/src/pool_gvk.rs#L767-L860` |

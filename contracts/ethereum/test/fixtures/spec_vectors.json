@@ -115,7 +115,7 @@
       "stellar_stroops": 20000000
     }
   ],
-  "source": "SPEC.md Part B, computed with SPP's taceo_poseidon2 and SPP's pool-core tree in the Soroban host",
+  "source": "docs/spec.md Part B, computed with SPP's taceo_poseidon2 and SPP's pool-core tree in the Soroban host",
   "tags": {
     "bridge": 7,
     "claim": 8

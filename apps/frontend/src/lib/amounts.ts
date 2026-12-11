@@ -1,4 +1,4 @@
-// Exact USDC amounts as bigint base units (SPEC.md B1): 7 decimals on
+// Exact USDC amounts as bigint base units (docs/spec.md B1): 7 decimals on
 // Stellar, 6 on Ethereum. A bridge message carries 10^-6 USDC units, and a
 // note on chain X holds message units × scale(X). Nothing is ever rounded.
 import { protocol } from './config'
@@ -36,7 +36,7 @@ export const toNoteAmount = (network: NetworkId, messageAmount: bigint) =>
 export function toMessageAmount(network: NetworkId, noteAmount: bigint): bigint {
   const scale = protocol.scale[network]
   if (noteAmount % scale !== 0n) {
-    throw new Error(`${noteAmount} is not a multiple of ${scale} (SPEC.md B1)`)
+    throw new Error(`${noteAmount} is not a multiple of ${scale} (docs/spec.md B1)`)
   }
   return noteAmount / scale
 }

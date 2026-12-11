@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Mirrors the npm workspace (root package files, apps/, packages/, the
-# services/prover and services/relayer scaffolds) and deployments.json into the
-# WSL build directory, installs it there (node_modules never lands in the
-# Windows/OneDrive checkout) and stages the browser prover and the circuit
-# files in apps/frontend/public/zk. Prints the mirror's repo root.
+# Mirrors the npm workspace (root package files, apps/, the Ethereum test
+# fixtures) and deployments.json into the WSL build directory, installs it
+# there (node_modules never lands in the Windows/OneDrive checkout) and stages
+# the browser prover and the circuit files in apps/frontend/public/zk. Prints
+# the mirror's repo root.
 #   --install <pkg...>   npm install those packages in the frontend and copy
 #                        package.json and package-lock.json back to the repo
 set -euo pipefail
@@ -12,7 +12,7 @@ BUILD="${ZKROSS_BUILD:-$HOME/zkross-build}"
 M="$BUILD/front"
 mkdir -p "$M/services"
 rsync -a "$REPO/package.json" "$REPO/package-lock.json" "$REPO/deployments.json" "$M/"
-for d in apps packages services/prover services/relayer contracts/ethereum/test/fixtures; do
+for d in apps contracts/ethereum/test/fixtures; do
   mkdir -p "$M/$d"
   rsync -a --delete --exclude node_modules --exclude dist --exclude public/zk "$REPO/$d/" "$M/$d/"
 done

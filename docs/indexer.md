@@ -71,7 +71,7 @@ flowchart LR
 
 - A new TypeScript service in `services/indexer/`, like the other services:
   `tsx`, `@stellar/stellar-sdk`, `viem`, run with Node.js (20, pinned in
-  `VERSIONS.md`).
+  `docs/versions.md`).
 - One process with three parts sharing one SQLite file: a Stellar ingester, a
   Sepolia ingester and a read-only HTTP server.
 - It holds **no key and signs nothing**. It only reads public chain data and
@@ -94,7 +94,7 @@ flowchart LR
 - Ingesting a batch and advancing its cursor happen in one transaction, so a
   crash or restart never skips or half-applies a batch.
 - `better-sqlite3` rather than Node's built-in `node:sqlite`: the project pins
-  Node.js 20 (`VERSIONS.md`), and `node:sqlite` needs Node.js 22.13 or later
+  Node.js 20 (`docs/versions.md`), and `node:sqlite` needs Node.js 22.13 or later
   and is still marked experimental. `better-sqlite3` ships prebuilt binaries
   for macOS, Linux and WSL2. Moving to `node:sqlite` is a small change once
   the Node pin moves.
@@ -319,7 +319,7 @@ a new file (or delete the old one) and let it rebuild.
 
 Merkle trees are not stored: at start the indexer rebuilds both trees of each
 chain in memory from `notes` and `bridge_outs` (outbox leaves are the pairs
-`(C, 0)` of `SPEC.md` B6), and appends to them as events arrive
+`(C, 0)` of `docs/spec.md` B6), and appends to them as events arrive
 (`trees/chain-trees.ts`; when rows it used were rolled back by a Sepolia reorg,
 it rebuilds that tree from scratch). The tree is SPP's (depth 20,
 `protocol.levels` and `OUTBOX_LEVELS`; `compress` nodes; "XLM" empty leaf),
@@ -337,7 +337,7 @@ constants and zero hashes from
 `contracts/ethereum/test/fixtures/spp/poseidon2_vectors.json`, the vector file
 taken out of SPP's code that the Solidity port is generated from, so no
 constant is copied by hand. `trees/merkle.test.ts` checks it against that
-file's hashes and tree roots and against the outbox roots of the `SPEC.md`
+file's hashes and tree roots and against the outbox roots of the `docs/spec.md`
 vectors; `trees/chain-trees.test.ts` checks that the trees rebuilt from each
 pool's real events give its on-chain roots: the Sepolia pool's
 (`fixtures/sepolia-trees.json`, with the roots it reported at block

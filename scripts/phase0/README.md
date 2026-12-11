@@ -1,6 +1,6 @@
 # Phase 0 helpers
 
-These rebuild the SPP fixtures used by `contracts/ethereum/test/SppVerifier.t.sol`. Run them inside WSL, with the toolchain in `VERSIONS.md` and an SPP checkout at the pinned commit.
+These rebuild the SPP fixtures used by `contracts/ethereum/test/SppVerifier.t.sol`. Run them inside WSL, with the toolchain in `docs/versions.md` and an SPP checkout at the pinned commit.
 
 | File | What it does |
 | --- | --- |
@@ -11,7 +11,7 @@ These rebuild the SPP fixtures used by `contracts/ethereum/test/SppVerifier.t.so
 ## Rebuilding the fixture
 
 ```bash
-SPP=~/zkross-scratch/stellar-private-payments   # pinned commit, see VERSIONS.md
+SPP=~/zkross-scratch/stellar-private-payments   # pinned commit, see docs/versions.md
 cd $SPP && mkdir -p testdata && cp deployments/testnet/circuit_keys/*.{bin,json} testdata/ && make circuits
 cp -r scripts/phase0/spp-proof-dump ~/zkross-scratch/   # must sit next to the SPP checkout
 cd ~/zkross-scratch/spp-proof-dump && cargo run --release -- $SPP \

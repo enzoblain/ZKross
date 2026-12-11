@@ -1,6 +1,6 @@
 # Pinned versions
 
-Do not upgrade any of these mid-project without the team.
+The versions every build and test of ZKross is checked against. Change one only in its own pull request, with the tests that depend on it run again, and update this file in the same pull request.
 
 ## Stellar Private Payments (SPP)
 
@@ -8,11 +8,11 @@ Do not upgrade any of these mid-project without the team.
 | --- | --- |
 | Repository | https://github.com/NethermindEth/stellar-private-payments |
 | Commit | `9bc3a78b90c84b144e86af04c9c331a684f528dd` (2026-10-23, "Add pool and global view keys labels in CLI (#754)") |
-| Where it lives | Not in this repo yet (team decision). Phase 0 used a scratch clone in WSL: `~/zkross-scratch/stellar-private-payments` |
+| Where it lives | Vendored under `spp/` (git subtree), with the local changes listed below |
 
 ## Toolchain
 
-All builds run inside WSL2 (Ubuntu 26.04.1 LTS).
+Builds run on macOS or Linux (WSL2 on Windows; the original builds used WSL2 with Ubuntu 26.04.1 LTS).
 
 | Tool | Version | Notes |
 | --- | --- | --- |
@@ -29,7 +29,7 @@ All builds run inside WSL2 (Ubuntu 26.04.1 LTS).
 
 | Where | Change |
 | --- | --- |
-| `contracts/pool-gvk/src/pool_gvk/bridge.rs`, error codes 22–30 | The ZKross bridge (SPEC.md Part B) |
+| `contracts/pool-gvk/src/pool_gvk/bridge.rs`, error codes 22–30 | The ZKross bridge (docs/spec.md Part B) |
 | `contracts/circom-groth16-verifier/src/lib.rs` | One `g1_msm` instead of a `g1_mul` per public input: same result, about a third of the cost; keeps `bridge_out` under Soroban's 100M-instruction limit |
 | `circuits/src/bridge_*.circom`, `circuits/src/zkross/` | The bridge circuits |
 | `tools/circuit-compiler/src/{lib,witness}.rs` | `bridge_out`/`bridge_in` added to the key and witness-graph lists |

@@ -20,7 +20,7 @@ function proved(signals: number): Proved {
 }
 
 describe('proof public-signal mapping', () => {
-  it('maps all 30 transact signals at their SPEC.md indexes', () => {
+  it('maps all 30 transact signals at their docs/spec.md indexes', () => {
     const mapped = ethTransactProof(proved(SIGNALS.transact))
     expect(SIGNALS.transact).toBe(30)
     expect(mapped.root).toBe(23n)

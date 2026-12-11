@@ -1,7 +1,7 @@
 // The two trees of one chain's pool (docs/indexer.md, "Tables"): the note
 // tree, whose leaves are the `notes` rows by leaf index, and the outbox, whose
 // leaves are the pairs (C, 0) of the `bridge_outs` rows by outbox index
-// (SPEC.md B6). They are not stored: they are rebuilt in memory from those
+// (docs/spec.md B6). They are not stored: they are rebuilt in memory from those
 // tables and kept up to date by `sync()`, which appends new rows and rebuilds
 // from scratch when rows it had used were rolled back (a Sepolia reorg).
 import type { Chain, Store } from '../db.ts'

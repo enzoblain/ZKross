@@ -1,4 +1,4 @@
-// Rebuilds a private balance from the chain alone (SPEC.md B10), on any
+// Rebuilds a private balance from the chain alone (docs/spec.md B10), on any
 // device: every note and bridge out published with a payload encrypted to the
 // identity's key (note-delivery.ts) is found by trial decryption and checked
 // against its commitment or bridge message before it is trusted. Spent notes

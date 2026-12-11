@@ -45,7 +45,7 @@ describe('MerkleTree', () => {
     }
   })
 
-  it('gives the SPEC.md outbox roots for (C, 0) pairs at depth 20', () => {
+  it('gives the docs/spec.md outbox roots for (C, 0) pairs at depth 20', () => {
     const tree = new MerkleTree(LEVELS)
     for (const v of spec.bridge_messages) {
       tree.append(BigInt(v.C))
