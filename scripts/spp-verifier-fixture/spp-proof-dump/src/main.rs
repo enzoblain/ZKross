@@ -1,4 +1,4 @@
-//! Phase 0 smoke test helper (ZKross). Proves one real SPP deposit on the
+//! SPP verifier fixture helper (ZKross). Proves one real SPP deposit on the
 //! `policy_tx_2_2_gvk_T` circuit with SPP's committed testnet proving key,
 //! through SPP's own SDK prover, and writes it in snarkjs JSON format.
 //!
