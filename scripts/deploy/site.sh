@@ -14,7 +14,7 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 PROJECT="${1:-zkross}"
 FRONT="$REPO/apps/frontend"
-WRANGLER="npx --yes wrangler@4"
+WRANGLER=(npx --yes wrangler@4)
 
 fail() { echo "✗ $*" >&2; exit 1; }
 
@@ -37,10 +37,10 @@ echo "→ Building the site (relayer: $VITE_RELAYER_URL, indexer: ${VITE_INDEXER
 big="$(find "$FRONT/dist" -type f -size +25M)"
 [ -z "$big" ] || fail "Cloudflare Pages refuses files over 25 MiB: $big"
 
-$WRANGLER whoami >/dev/null 2>&1 || $WRANGLER login
-$WRANGLER pages project list 2>/dev/null | grep -q "\b$PROJECT\b" ||
-  $WRANGLER pages project create "$PROJECT" --production-branch main
-$WRANGLER pages deploy "$FRONT/dist" --project-name "$PROJECT" --branch main --commit-dirty=true
+"${WRANGLER[@]}" whoami >/dev/null 2>&1 || "${WRANGLER[@]}" login
+"${WRANGLER[@]}" pages project list 2>/dev/null | grep -q "\b$PROJECT\b" ||
+  "${WRANGLER[@]}" pages project create "$PROJECT" --production-branch main
+"${WRANGLER[@]}" pages deploy "$FRONT/dist" --project-name "$PROJECT" --branch main --commit-dirty=true
 
 echo
 echo "✓ Deployed. Allow the site's address on the relayer (ZKROSS_RELAYER_ORIGINS"

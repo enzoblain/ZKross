@@ -2,6 +2,9 @@
 # Builds zkross-prover for the browser (prover/wasm) and writes the
 # wasm-bindgen output to $1 (default: $ZKROSS_BUILD/prover-wasm). Needs the
 # wasm32-unknown-unknown target and wasm-bindgen-cli 0.2.128 (SPP's pin).
+# Prints the output folder.
+#
+# Usage: bash scripts/build/prover-wasm.sh [out dir]
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 BUILD="${ZKROSS_BUILD:-$HOME/zkross-build}"

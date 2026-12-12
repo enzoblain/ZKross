@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Stages the browser prover and the circuit files in this checkout's
-# apps/frontend/public/zk (git-ignored), for running the site straight from
-# the repo (npm start) on Linux or macOS. sync-frontend.sh does the same for
-# the WSL build mirror.
+# apps/frontend/public/zk (git-ignored), for running the site from the repo
+# (npm start) or building it (scripts/deploy/site.sh, the deploy-site
+# workflow):
 #   1. builds prover/wasm with wasm-bindgen (prover-wasm.sh)
 #   2. compiles the circuits' .r1cs with SPP's circuit compiler in the build
 #      mirror, reusing the committed keys (first run only, a few minutes)
@@ -11,6 +11,8 @@
 #   rustup target add wasm32-unknown-unknown
 #   cargo install wasm-bindgen-cli --version 0.2.128 --locked
 # and on macOS: rustup component add llvm-tools (or brew install llvm).
+#
+# Usage: bash scripts/build/stage-zk.sh
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 BUILD="${ZKROSS_BUILD:-$HOME/zkross-build}"

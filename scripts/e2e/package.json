@@ -1,17 +1,6 @@
 {
   "name": "zkross-e2e",
   "private": true,
-  "type": "module",
-  "description": "ZKross end-to-end flows and services helpers (run inside WSL)",
-  "scripts": {
-    "eth-local": "tsx eth-local.ts"
-  },
-  "dependencies": {
-    "@stellar/stellar-sdk": "^13.3.0",
-    "viem": "^2.21.0"
-  },
-  "devDependencies": {
-    "tsx": "^4.19.0",
-    "typescript": "^5.6.0"
-  }
+  "description": "Marks the end-to-end scripts as ES modules (the root package is CommonJS); their dependencies resolve from the root and services/bridge",
+  "type": "module"
 }

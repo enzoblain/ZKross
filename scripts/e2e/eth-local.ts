@@ -3,8 +3,12 @@
 // withdraw to a fresh address, refund an unclaimed message, and the admin's
 // view. Local only: anvil's built-in, publicly known test accounts; MockUSDC.
 //
-// Prerequisites (scripts/e2e/README.md): anvil on 127.0.0.1:8545, forge build,
-// zkross-prover built, circuits collected (scripts/build/collect-circuits.sh).
+// Prerequisites: anvil on 127.0.0.1:8545, `forge build` in contracts/ethereum,
+// zkross-prover built in $ZKROSS_BUILD/prover-target/release
+// (cargo build --release --manifest-path prover/Cargo.toml) and the circuits
+// collected (scripts/build/collect-circuits.sh).
+//
+// Usage, from the repository root: npx tsx scripts/e2e/eth-local.ts
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";

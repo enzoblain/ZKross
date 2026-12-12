@@ -1,7 +1,7 @@
 // Generates contracts/ethereum/src/MerkleZeroHashes.sol from the zero hash
 // table in the SPP Poseidon2 vector file (SPP's soroban_utils::get_zeroes).
 //
-// Usage: node gen-zero-hashes-sol.cjs <poseidon2_vectors.json> <out.sol>
+// Usage: node scripts/poseidon2/gen-zero-hashes-sol.cjs <poseidon2_vectors.json> <out.sol>
 const fs = require("fs");
 
 const [vectorsPath, outPath] = process.argv.slice(2);

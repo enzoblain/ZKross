@@ -1,7 +1,7 @@
 // Renders snarkjs's own Groth16 Solidity template from a snarkjs vk.json,
 // exactly as `snarkjs zkey export solidityverifier` does after reading the
 // verification key out of a .zkey (see exportSolidityVerifier in snarkjs).
-// Usage: node render-verifier.cjs <snarkjs_dir> <vk.json> <out.sol>
+// Usage: node scripts/spp-verifier-fixture/render-verifier.cjs <snarkjs_dir> <vk.json> <out.sol>
 const fs = require("fs");
 const path = require("path");
 const [snarkjsDir, vkPath, outPath] = process.argv.slice(2);

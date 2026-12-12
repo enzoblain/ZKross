@@ -5,6 +5,7 @@
 # Prints names only: run logs and the issue are public, a URL may hold a token.
 # Used by .github/workflows/uptime.yml; runnable by hand:
 #   bash scripts/ops/uptime-check.sh relayer=https://host/health indexer=https://host/indexer/health
+# No `set -e`: a failed probe is recorded and the next target is still probed.
 set -uo pipefail
 report="${UPTIME_REPORT:-/dev/null}"
 : > "$report"
