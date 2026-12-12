@@ -40,8 +40,10 @@ contract ShieldedPool is MerkleTreeWithHistory {
     /// BN254 scalar field modulus.
     uint256 internal constant FIELD_SIZE =
         21888242871839275222246405745257275088548364400416034343698204186575808495617;
-    /// `ext_amount` must lie strictly between -2^248 and 2^248.
-    int256 internal constant MAX_EXT_AMOUNT = int256(1) << 248;
+    /// Largest `|extAmount|`: SPP's token amounts are `i128`, so an amount
+    /// valid on one chain is valid on the other. Stricter than the circuit's
+    /// own bound of 2^248.
+    int256 internal constant MAX_EXT_AMOUNT = int256(type(int128).max);
 
     /// A Baby JubJub point, stored as raw coordinates (SPP's `BabyJubJubPoint`).
     struct BabyJubJubPoint {
@@ -88,7 +90,8 @@ contract ShieldedPool is MerkleTreeWithHistory {
 
     // ========== Bridge types (docs/spec.md Part B) ==========
 
-    /// Bridge configuration, fixed at construction.
+    /// Bridge configuration, set at construction. Only `rootPoster` and
+    /// `attester` can change afterwards, by the admin.
     struct BridgeConfig {
         /// Posts the paired chain's outbox roots.
         address rootPoster;
@@ -170,8 +173,8 @@ contract ShieldedPool is MerkleTreeWithHistory {
 
     /// The caller is not the admin (or not the pending admin in `acceptAdmin`).
     error NotAuthorized();
-    /// `extAmount` is out of range, over the deposit cap, or does not match
-    /// `publicAmount`.
+    /// `|extAmount|` is above the `i128` range, a deposit is over the cap, or
+    /// `extAmount` does not match `publicAmount`.
     error WrongExtAmount();
     /// The verifier refused the proof, or reverted.
     error InvalidProof();
@@ -193,6 +196,8 @@ contract ShieldedPool is MerkleTreeWithHistory {
     error DepositsPaused();
     /// No admin transfer is pending.
     error NoPendingAdmin();
+    /// An admin, root poster or attester address is zero.
+    error ZeroAddress();
     /// A token call failed, returned false, or the token has no code.
     error TokenTransferFailed();
 
@@ -202,8 +207,12 @@ contract ShieldedPool is MerkleTreeWithHistory {
     error InvalidBridgeConfig();
     /// The caller is not the root poster.
     error NotRootPoster();
-    /// The remote root was never posted (or is zero, in `postRemoteRoot`).
+    /// The remote root was never posted.
     error UnknownRemoteRoot();
+    /// `postRemoteRoot` was called with a zero root, which no outbox has.
+    error ZeroRoot();
+    /// `bridgeOut`'s two input nullifiers are equal.
+    error DuplicateNullifier();
     /// The claim nullifier was already used by a `bridgeIn`.
     error AlreadyClaimed();
     /// A message with this `C` was already sent from this pool.
@@ -261,6 +270,10 @@ contract ShieldedPool is MerkleTreeWithHistory {
     event BridgeRefunded(uint256 indexed bridgeMessage, uint256 refundCommitment, uint32 index);
     /// The admin added `amount` of liquidity.
     event LiquidityAdded(address indexed from, uint256 amount);
+    /// The admin replaced the root poster.
+    event RootPosterUpdated(address oldRootPoster, address newRootPoster);
+    /// The admin replaced the refund attester.
+    event AttesterUpdated(address oldAttester, address newAttester);
 
     // ========== State ==========
 
@@ -270,8 +283,8 @@ contract ShieldedPool is MerkleTreeWithHistory {
     IGroth16Verifier public immutable verifier;
     /// Largest deposit one `transact` may make, in token units.
     uint256 public immutable maximumDepositAmount;
-    /// VIEW_ONLY or TRACEABLE.
-    uint32 public immutable gvkMode;
+    /// VIEW_ONLY or TRACEABLE; read it with `getGvkMode`.
+    uint32 internal immutable gvkMode;
     /// Admin view key `D`, fixed at construction with no setter: an admin
     /// transfer moves only the admin address.
     uint256 internal immutable adminViewKeyX;
@@ -302,9 +315,13 @@ contract ShieldedPool is MerkleTreeWithHistory {
     /// Upper bound of a low-s secp256k1 signature (B12).
     uint256 internal constant SECP256K1_HALF_N = 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0;
 
-    // The bridge configuration, field for field as in `BridgeConfig`.
-    address public immutable rootPoster;
-    address public immutable attester;
+    // The bridge configuration, field for field as in `BridgeConfig`. The
+    // root poster and the attester are operator keys: the admin can rotate
+    // them (`updateRootPoster`, `updateAttester`) without a redeploy.
+    /// Posts the paired chain's outbox roots.
+    address public rootPoster;
+    /// Signs refund and finalize attestations (B12).
+    address public attester;
     uint256 public immutable remoteChainId;
     uint256 public immutable assetId;
     IGroth16Verifier public immutable bridgeOutVerifier;
@@ -334,6 +351,7 @@ contract ShieldedPool is MerkleTreeWithHistory {
         uint32 gvkMode_,
         BridgeConfig memory bridge_
     ) MerkleTreeWithHistory(levels_) {
+        if (admin_ == address(0)) revert ZeroAddress();
         if (gvkMode_ != VIEW_ONLY && gvkMode_ != TRACEABLE) revert InvalidGvkMode();
         _validateAdminViewKey(adminViewKey_);
         if (
@@ -371,7 +389,7 @@ contract ShieldedPool is MerkleTreeWithHistory {
         return BabyJubJubPoint(adminViewKeyX, adminViewKeyY);
     }
 
-    /// SPP's `get_gvk_mode`; same value as `gvkMode`.
+    /// SPP's `get_gvk_mode`: VIEW_ONLY or TRACEABLE.
     function getGvkMode() external view returns (uint32) {
         return gvkMode;
     }
@@ -411,7 +429,9 @@ contract ShieldedPool is MerkleTreeWithHistory {
 
     /// Proposes a new admin. The current admin keeps every power until
     /// `newAdmin` calls `acceptAdmin`. The admin view key does not move.
+    /// Use `cancelAdminTransfer`, not the zero address, to withdraw a proposal.
     function updateAdmin(address newAdmin) external onlyAdmin {
+        if (newAdmin == address(0)) revert ZeroAddress();
         pendingAdmin = newAdmin;
         emit AdminTransferProposed(admin, newAdmin);
     }
@@ -518,25 +538,16 @@ contract ShieldedPool is MerkleTreeWithHistory {
         return bytes32(uint256(digest) % FIELD_SIZE);
     }
 
-    /// SPP's `calculate_public_amount`: `ext_amount` in the field, negative
-    /// values wrapped to `r - |ext_amount|`, refused unless
-    /// `-2^248 < ext_amount < 2^248`.
+    /// SPP's `calculate_public_amount` and `i256_to_i128_nonneg` in one range
+    /// check: refuses `|ext_amount| > i128::MAX`, then returns `ext_amount` in
+    /// the field, negative values wrapped to `r - |ext_amount|`.
     function _calculatePublicAmount(int256 extAmount) internal pure returns (uint256) {
-        if (extAmount >= MAX_EXT_AMOUNT || extAmount <= -MAX_EXT_AMOUNT) revert WrongExtAmount();
-        // Lint: the range check above bounds |extAmount| below 2^248.
+        if (extAmount > MAX_EXT_AMOUNT || extAmount < -MAX_EXT_AMOUNT) revert WrongExtAmount();
+        // Lint: the range check above bounds |extAmount| by i128::MAX.
         // forge-lint: disable-next-line(unsafe-typecast)
         if (extAmount >= 0) return uint256(extAmount);
         // forge-lint: disable-next-line(unsafe-typecast)
         return FIELD_SIZE - uint256(-extAmount);
-    }
-
-    /// SPP's `i256_to_i128_nonneg`: SPP's token amounts are `i128`, kept here
-    /// so an amount valid on one chain is valid on the other.
-    function _toI128NonNeg(int256 v) internal pure returns (uint256) {
-        if (v < 0 || v > type(int128).max) revert WrongExtAmount();
-        // Lint: 0 <= v <= int128 max, checked above.
-        // forge-lint: disable-next-line(unsafe-typecast)
-        return uint256(v);
     }
 
     // ========== Proof verification ==========
@@ -653,14 +664,13 @@ contract ShieldedPool is MerkleTreeWithHistory {
     /// deposit pulls `extAmount` from the caller, a withdrawal pays
     /// `extData.recipient`.
     function transact(Proof calldata proof, ExtData calldata extData) external {
-        // 1. Deposit pause, cap, and i128 range check
-        uint256 depositAmount = 0;
-        if (extData.extAmount > 0) {
+        // 1. Deposit pause and cap
+        int256 extAmount = extData.extAmount;
+        if (extAmount > 0) {
             if (paused) revert DepositsPaused();
             // Lint: extAmount > 0 here.
             // forge-lint: disable-next-line(unsafe-typecast)
-            if (uint256(extData.extAmount) > maximumDepositAmount) revert WrongExtAmount();
-            depositAmount = _toI128NonNeg(extData.extAmount);
+            if (uint256(extAmount) > maximumDepositAmount) revert WrongExtAmount();
         }
 
         // 2. Merkle root check
@@ -676,12 +686,8 @@ contract ShieldedPool is MerkleTreeWithHistory {
         // 4. External data hash check (also the circuit's nonce)
         if (hashExtData(extData) != proof.extDataHash) revert WrongExtHash();
 
-        // 5. Public amount and withdrawal range check
-        if (proof.publicAmount != _calculatePublicAmount(extData.extAmount)) revert WrongExtAmount();
-        uint256 withdrawalAmount = 0;
-        if (extData.extAmount < 0) {
-            withdrawalAmount = _toI128NonNeg(-extData.extAmount);
-        }
+        // 5. i128 range check (both signs) and public amount
+        if (proof.publicAmount != _calculatePublicAmount(extAmount)) revert WrongExtAmount();
 
         // 6. ASP root validation: open policy, nothing to check.
 
@@ -697,14 +703,7 @@ contract ShieldedPool is MerkleTreeWithHistory {
         // 9. Insert new commitments into the Merkle tree
         (uint32 idx0, uint32 idx1) = _insertTwoLeaves(proof.outputCommitment0, proof.outputCommitment1);
 
-        // 10. Token transfers
-        if (depositAmount > 0) {
-            _safeCall(abi.encodeCall(IERC20Minimal.transferFrom, (msg.sender, address(this), depositAmount)));
-        } else if (withdrawalAmount > 0) {
-            _safeCall(abi.encodeCall(IERC20Minimal.transfer, (extData.recipient, withdrawalAmount)));
-        }
-
-        // 11. Events
+        // 10. Events, before any external call
         bool hasInputCiphertexts = proof.inputGvkCiphertexts.length != 0;
         GvkCiphertext memory none;
         for (uint256 i = 0; i < proof.inputNullifiers.length; i++) {
@@ -714,6 +713,15 @@ contract ShieldedPool is MerkleTreeWithHistory {
         }
         emit NewCommitment(proof.outputCommitment0, idx0, extData.encryptedOutput0, proof.outputGvkCiphertexts[0]);
         emit NewCommitment(proof.outputCommitment1, idx1, extData.encryptedOutput1, proof.outputGvkCiphertexts[1]);
+
+        // 11. Token transfers. Lint: |extAmount| <= i128::MAX, checked in step 5.
+        if (extAmount > 0) {
+            // forge-lint: disable-next-line(unsafe-typecast)
+            _safeCall(abi.encodeCall(IERC20Minimal.transferFrom, (msg.sender, address(this), uint256(extAmount))));
+        } else if (extAmount < 0) {
+            // forge-lint: disable-next-line(unsafe-typecast)
+            _safeCall(abi.encodeCall(IERC20Minimal.transfer, (extData.recipient, uint256(-extAmount))));
+        }
     }
 
     // ========== Bridge (docs/spec.md Part B) ==========
@@ -727,7 +735,7 @@ contract ShieldedPool is MerkleTreeWithHistory {
     /// Records a root of the paired chain's outbox (B6). Roots are kept
     /// forever, so a message stays claimable until its deadline.
     function postRemoteRoot(uint256 root) external onlyRootPoster {
-        if (root == 0) revert UnknownRemoteRoot();
+        if (root == 0) revert ZeroRoot();
         _checkCanonical(root);
         knownRemoteRoot[root] = true;
         emit RemoteRootPosted(root);
@@ -735,8 +743,24 @@ contract ShieldedPool is MerkleTreeWithHistory {
 
     /// Adds unowned balance that backs incoming bridge notes (B13).
     function addLiquidity(uint256 amount) external onlyAdmin {
-        _safeCall(abi.encodeCall(IERC20Minimal.transferFrom, (msg.sender, address(this), amount)));
         emit LiquidityAdded(msg.sender, amount);
+        _safeCall(abi.encodeCall(IERC20Minimal.transferFrom, (msg.sender, address(this), amount)));
+    }
+
+    /// Replaces the root poster, for example after its key leaked. Roots it
+    /// already posted stay known.
+    function updateRootPoster(address newRootPoster) external onlyAdmin {
+        if (newRootPoster == address(0)) revert ZeroAddress();
+        emit RootPosterUpdated(rootPoster, newRootPoster);
+        rootPoster = newRootPoster;
+    }
+
+    /// Replaces the refund attester. Only signatures by the new key settle
+    /// messages from then on.
+    function updateAttester(address newAttester) external onlyAdmin {
+        if (newAttester == address(0)) revert ZeroAddress();
+        emit AttesterUpdated(attester, newAttester);
+        attester = newAttester;
     }
 
     /// Spends two notes into two change notes plus a bridge message `C`, which
@@ -749,6 +773,8 @@ contract ShieldedPool is MerkleTreeWithHistory {
         if (nullifierSpent[p.inputNullifiers[0]] || nullifierSpent[p.inputNullifiers[1]]) {
             revert AlreadySpentNullifier();
         }
+        // The circuit refuses equal nullifiers too; this is defence in depth.
+        if (p.inputNullifiers[0] == p.inputNullifiers[1]) revert DuplicateNullifier();
         if (hashBridgeOutExtData(ext) != p.extDataHash) revert WrongExtHash();
         // Lint: hours since 1970 fit in 64 bits.
         // forge-lint: disable-next-line(unsafe-typecast)
@@ -915,6 +941,7 @@ contract ShieldedPool is MerkleTreeWithHistory {
     /// `status` for it. Returns the message for the caller to update.
     function _settle(uint256 bridgeMessage, uint8 status, bytes calldata attestation)
         private
+        view
         returns (PendingMessage storage m)
     {
         m = pendingMessages[bridgeMessage];

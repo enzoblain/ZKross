@@ -242,7 +242,7 @@ contract ShieldedPoolBridgeTest is BridgeTestBase {
 
     function test_postRemoteRootRefusesZeroAndNonCanonicalRoots() public {
         vm.startPrank(rootPoster);
-        vm.expectRevert(ShieldedPool.UnknownRemoteRoot.selector);
+        vm.expectRevert(ShieldedPool.ZeroRoot.selector);
         pool.postRemoteRoot(0);
         vm.expectRevert(ShieldedPool.NonCanonicalPublicInput.selector);
         pool.postRemoteRoot(R);
@@ -259,6 +259,20 @@ contract ShieldedPoolBridgeTest is BridgeTestBase {
         pool.addLiquidity(5_000_000);
         assertEq(token.balanceOf(address(pool)), 5_000_000);
         assertEq(token.balanceOf(admin), 0);
+    }
+
+    /// The event comes before the token call, so no token callback can run
+    /// between the pool's state change and its event.
+    function test_addLiquidityEmitsBeforeTheTokenCall() public {
+        _fund(admin, 5, pool);
+        vm.recordLogs();
+        vm.prank(admin);
+        pool.addLiquidity(5);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        assertEq(logs.length, 2);
+        assertEq(logs[0].emitter, address(pool));
+        assertEq(logs[0].topics[0], ShieldedPool.LiquidityAdded.selector);
+        assertEq(logs[1].emitter, address(token));
     }
 
     function test_addLiquidityRequiresAdmin() public {
@@ -677,6 +691,72 @@ contract ShieldedPoolBridgeTest is BridgeTestBase {
         // The right one works.
         bytes memory good = _sign(pool, 0xC, 0x01);
         pool.refund(0xC, good);
+    }
+
+    // ========== Operator rotation ==========
+
+    function test_updateRootPosterRotatesTheRole() public {
+        address next = makeAddr("nextRootPoster");
+        vm.expectEmit(address(pool));
+        emit ShieldedPool.RootPosterUpdated(rootPoster, next);
+        vm.prank(admin);
+        pool.updateRootPoster(next);
+        assertEq(pool.rootPoster(), next);
+        // The old key is locked out; the new one posts.
+        vm.prank(rootPoster);
+        vm.expectRevert(ShieldedPool.NotRootPoster.selector);
+        pool.postRemoteRoot(REMOTE_ROOT);
+        _postRemoteAs(next, REMOTE_ROOT);
+        assertTrue(pool.isKnownRemoteRoot(REMOTE_ROOT));
+    }
+
+    /// Roots posted by the old key stay claimable.
+    function test_updateRootPosterKeepsPostedRoots() public {
+        _postRemote(pool, REMOTE_ROOT);
+        vm.prank(admin);
+        pool.updateRootPoster(makeAddr("nextRootPoster"));
+        assertTrue(pool.isKnownRemoteRoot(REMOTE_ROOT));
+    }
+
+    function test_updateAttesterRotatesTheRole() public {
+        uint256 nextKey = 0xB0B;
+        address next = vm.addr(nextKey);
+        ShieldedPool.BridgeOutProof memory p = _doBridgeOut(1, 2, 0xC);
+        _toSettleTime(p.deadlineBucket);
+        bytes memory oldSig = _sign(pool, 0xC, 0x01);
+        vm.expectEmit(address(pool));
+        emit ShieldedPool.AttesterUpdated(vm.addr(ATTESTER_KEY), next);
+        vm.prank(admin);
+        pool.updateAttester(next);
+        assertEq(pool.attester(), next);
+        vm.expectRevert(ShieldedPool.InvalidAttestation.selector);
+        pool.refund(0xC, oldSig);
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(nextKey, pool.attestationDigest(0xC, 0x01));
+        pool.refund(0xC, abi.encodePacked(r, s, v));
+        assertEq(uint8(pool.getPendingMessage(0xC).status), uint8(ShieldedPool.BridgeStatus.Refunded));
+    }
+
+    function test_operatorRotationRequiresTheAdminAndANonZeroAddress() public {
+        address next = makeAddr("next");
+        vm.startPrank(rootPoster);
+        vm.expectRevert(ShieldedPool.NotAuthorized.selector);
+        pool.updateRootPoster(next);
+        vm.expectRevert(ShieldedPool.NotAuthorized.selector);
+        pool.updateAttester(next);
+        vm.stopPrank();
+        vm.startPrank(admin);
+        vm.expectRevert(ShieldedPool.ZeroAddress.selector);
+        pool.updateRootPoster(address(0));
+        vm.expectRevert(ShieldedPool.ZeroAddress.selector);
+        pool.updateAttester(address(0));
+        vm.stopPrank();
+        assertEq(pool.rootPoster(), rootPoster);
+        assertEq(pool.attester(), vm.addr(ATTESTER_KEY));
+    }
+
+    function _postRemoteAs(address poster, uint256 root) internal {
+        vm.prank(poster);
+        pool.postRemoteRoot(root);
     }
 
     /// A malleated (high-s) signature, a bad v and a bad length are refused.

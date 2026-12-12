@@ -8,7 +8,7 @@ The Ethereum side of ZKross: a shielded USDC pool with a Global View Key and the
 
 | Path | What it is |
 | --- | --- |
-| `src/ShieldedPool.sol` | The pool: `transact` (deposit, transfer, withdraw), admin and deposit pause, and the bridge (`bridgeOut`, `bridgeIn`, `postRemoteRoot`, `finalize`, `refund`, `addLiquidity`). |
+| `src/ShieldedPool.sol` | The pool: `transact` (deposit, transfer, withdraw), admin, deposit pause and operator rotation (`updateRootPoster`, `updateAttester`), and the bridge (`bridgeOut`, `bridgeIn`, `postRemoteRoot`, `finalize`, `refund`, `addLiquidity`). |
 | `src/MerkleTreeLib.sol`, `src/MerkleTreeWithHistory.sol` | SPP's Merkle tree with root history, as a storage library (note tree and bridge outbox). |
 | `src/Poseidon2.sol`, `src/MerkleZeroHashes.sol` | SPP's Poseidon2 and the tree's zero hashes. **Generated** by `scripts/poseidon2/`; do not edit. |
 | `src/verifiers/{PolicyTx22GvkT,BridgeOut,BridgeIn}Verifier.sol` | Groth16 verifiers for the three circuits. **Generated** by snarkjs from the committed keys; do not edit. |
@@ -21,6 +21,21 @@ The Ethereum side of ZKross: a shielded USDC pool with a Global View Key and the
 ## Deployed contracts
 
 The Sepolia addresses are in [`deployments.json`](../../deployments.json) (`sepolia.zkross`). The contracts there are live with user notes: any change to code that ends up in their bytecode (logic, storage, events, ABI) means a redeploy and a migration, not an edit.
+
+### Changes waiting for the next deployment
+
+The source here is ahead of the deployed pool. These changes (task R.1, the list proposed in PR #37) take effect only when the pool is redeployed, a separate step the owner approves; until then the live pool behaves as before:
+
+1. The constructor refuses a zero `admin_` and `updateAdmin` refuses `address(0)` (`ZeroAddress`).
+2. `transact` and `addLiquidity` emit their events before the token call.
+3. `_settle` is `view`.
+4. `postRemoteRoot(0)` reverts with `ZeroRoot` instead of `UnknownRemoteRoot`.
+5. `rootPoster` and `attester` are storage, not immutables: the admin rotates them with `updateRootPoster` and `updateAttester` (events `RootPosterUpdated`, `AttesterUpdated`). The storage layout moves: `outboxTree` is at slot 130.
+6. `bridgeOut` refuses two equal input nullifiers itself (`DuplicateNullifier`), on top of the circuit.
+7. `getGvkMode()` is the only GVK-mode getter; the public `gvkMode()` getter is gone.
+8. `transact` checks `extAmount` once, against the `i128` range in both signs (`_calculatePublicAmount`); `_toI128NonNeg` and the 2^248 bound are gone. The error is still `WrongExtAmount`.
+
+The frontend ABI (`apps/frontend/src/lib/abi/shielded-pool.ts`) and the indexer's event ABI already include the new functions, errors and events; neither calls anything the deployed pool lacks.
 
 ## Commands
 

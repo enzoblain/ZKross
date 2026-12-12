@@ -182,21 +182,17 @@ contract ShieldedPoolAdversarialTest is BridgeTestBase {
         }
     }
 
-    /// The pool does not compare the two input nullifiers itself: it passes
-    /// both, unchanged and in order, to the verifier, and the circuit refuses
-    /// two equal ones (`bridge_out_rejects_two_identical_input_nullifiers`,
-    /// spp/circuits/src/test/prove_bridge.rs). A verifier that refuses leaves
-    /// nothing spent; the strict mock accepting the exact pair shows the pool
-    /// forwards it as is.
-    function test_advBridgeOutLeavesEqualNullifiersToTheCircuit() public {
+    /// The pool refuses two equal input nullifiers itself, before the
+    /// verifier, even when the verifier would accept the proof. The circuit
+    /// refuses them too (`bridge_out_rejects_two_identical_input_nullifiers`,
+    /// spp/circuits/src/test/prove_bridge.rs); the pool's check is defence in
+    /// depth. Nothing is spent.
+    function test_advBridgeOutRefusesEqualNullifiers() public {
         (ShieldedPool.BridgeOutProof memory p, ShieldedPool.BridgeOutExtData memory ext) = _mkOut(pool, 0xAA, 0xAA, 0xC);
-        vm.expectRevert(ShieldedPool.InvalidProof.selector);
+        _acceptOut(p);
+        vm.expectRevert(ShieldedPool.DuplicateNullifier.selector);
         pool.bridgeOut(p, ext);
         assertFalse(pool.isSpent(0xAA));
-
-        _acceptOut(p);
-        pool.bridgeOut(p, ext);
-        assertTrue(pool.isSpent(0xAA));
     }
 
     // ========== P-2 Double claim ==========
@@ -515,7 +511,9 @@ contract ShieldedPoolAdversarialTest is BridgeTestBase {
         reviewed[n++] = ShieldedPool.acceptAdmin.selector; // pending admin
         reviewed[n++] = ShieldedPool.pauseDeposits.selector; // admin
         reviewed[n++] = ShieldedPool.unpauseDeposits.selector; // admin
-        // Views (public constants and immutables by signature)
+        reviewed[n++] = ShieldedPool.updateRootPoster.selector; // admin
+        reviewed[n++] = ShieldedPool.updateAttester.selector; // admin
+        // Views (public constants, immutables and storage by signature)
         reviewed[n++] = bytes4(keccak256("VIEW_ONLY()"));
         reviewed[n++] = bytes4(keccak256("TRACEABLE()"));
         reviewed[n++] = bytes4(keccak256("SCALE()"));
@@ -527,7 +525,6 @@ contract ShieldedPoolAdversarialTest is BridgeTestBase {
         reviewed[n++] = bytes4(keccak256("token()"));
         reviewed[n++] = bytes4(keccak256("verifier()"));
         reviewed[n++] = bytes4(keccak256("maximumDepositAmount()"));
-        reviewed[n++] = bytes4(keccak256("gvkMode()"));
         reviewed[n++] = bytes4(keccak256("rootPoster()"));
         reviewed[n++] = bytes4(keccak256("attester()"));
         reviewed[n++] = bytes4(keccak256("remoteChainId()"));
@@ -581,6 +578,10 @@ contract ShieldedPoolAdversarialTest is BridgeTestBase {
         pool.pauseDeposits();
         vm.expectRevert(ShieldedPool.NotAuthorized.selector);
         pool.unpauseDeposits();
+        vm.expectRevert(ShieldedPool.NotAuthorized.selector);
+        pool.updateRootPoster(stranger);
+        vm.expectRevert(ShieldedPool.NotAuthorized.selector);
+        pool.updateAttester(stranger);
         vm.stopPrank();
 
         // acceptAdmin answers NoPendingAdmin before its sender check, so the
@@ -676,8 +677,9 @@ contract ShieldedPoolAdversarialTest is BridgeTestBase {
     /// With the outbox at 2^20 leaves, a valid bridge_out reverts as a whole:
     /// nothing spent, no change notes, no message.
     function test_advBridgeOutRefusesAnInsertionIntoAFullOutbox() public {
-        // outboxTree is at slot 128: levels (uint32) then nextIndex (uint64).
-        bytes32 slot = bytes32(uint256(128));
+        // outboxTree is at slot 130 (`forge inspect ShieldedPool storageLayout`):
+        // levels (uint32) then nextIndex (uint64).
+        bytes32 slot = bytes32(uint256(130));
         uint256 word = uint256(vm.load(address(pool), slot));
         word = (word & ~(uint256(type(uint64).max) << 32)) | (uint256(1 << 20) << 32);
         vm.store(address(pool), slot, bytes32(word));
