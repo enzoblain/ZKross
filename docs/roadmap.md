@@ -85,6 +85,7 @@ The project outlived the hackathon: each part of the repository is brought to th
 |---|------|-----------|------------|--------|-------|-----------|--------|
 | C.2 | Code-quality pass on the bridge services and the indexer: comments, dead code, duplicated logic, tests, a typecheck for `services/bridge` | services | — | `refactor/cleanup-services` | `services/bridge/`, `services/indexer/` | Both services typecheck and pass their tests; no behavior change | ✅ |
 | C.3 | Code-quality pass on the web app: comments, dead code, duplicated logic, stale copy, tests, README | apps | — | `refactor/cleanup-frontend` | `apps/frontend/` | Lint, typecheck, tests and build pass; no behavior change beyond the fixes listed in the PR | ✅ |
+| C.4 | Code-quality pass on the prover: modules, docs, dead code (the unused non-GVK `build_private_transact`, an unused cargo patch), tests against docs/spec.md's vectors | prover | — | `refactor/cleanup-prover` | `prover/` | fmt, clippy and tests pass; the browser prover builds; CLI outputs and public signals unchanged | ✅ |
 | C.6 | Code-quality pass on ZKross's parts of the SPP subtree (bridge circuits, `pool-gvk` bridge module and its tests): comments, rustdoc, formatting, clippy in tests, event tests; deployed logic untouched | spp | — | `refactor/cleanup-spp` | `spp/circuits/src/zkross/`, `spp/circuits/src/test/prove_bridge.rs`, `spp/contracts/pool-gvk/src/` | `npm run test:stellar` and the circuit mutations pass; the `pool_gvk` Wasm is byte-identical and the circuits unchanged | ✅ |
 
 ## Later

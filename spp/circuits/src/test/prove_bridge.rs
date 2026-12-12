@@ -10,8 +10,11 @@
 //! (`scripts/circuits/mutate.mjs`) uses it to run a test against a circuit with
 //! one constraint removed.
 //!
-//! The committed proving keys are read from `spp/testdata/`, which
-//! `scripts/build/sync-spp.sh` seeds from `deployments/zkross/circuit_keys/`.
+//! The committed proving keys are read from `testdata/` next to the circuits
+//! crate. Only the build mirror has it: `scripts/build/sync-spp.sh` copies
+//! `spp/` to `$ZKROSS_BUILD/spp` and fills `$ZKROSS_BUILD/spp/testdata/` from
+//! `deployments/zkross/circuit_keys/`. In a plain checkout, copy those files
+//! to `spp/testdata/` first.
 #[cfg(test)]
 // Test arithmetic is on small constants and field elements; an overflow would
 // fail the test, not hide a bug.

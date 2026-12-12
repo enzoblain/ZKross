@@ -112,11 +112,7 @@ pub(crate) fn wasm_hash(contract: &Address) -> BytesN<32> {
 /// Deploys a contract running `contract`'s code; a natively registered contract
 /// fails the pool's code check. Mock auths first: the deployer authorizes the
 /// deploy.
-pub(crate) fn deploy_same_code(
-    env: &Env,
-    contract: &Address,
-    args: impl ConstructorArgs,
-) -> Address {
+pub(crate) fn deploy_same_code(env: &Env, contract: &Address, args: impl ConstructorArgs) -> Address {
     env.deployer()
         .with_address(Address::generate(env), [0u8; 32])
         .deploy_contract(ContractExecutable::Wasm(wasm_hash(contract)), args)
@@ -2312,10 +2308,7 @@ fn groth16_proof_from_ark(env: &Env, proof: &ArkProof<Bn254>) -> Groth16Proof {
 /// Generate a real Groth16 (VK, proof) pair proving `NInputCircuit(values)`,
 /// i.e. one that verifies if and only if the public inputs equal `values` in
 /// this exact order.
-pub(crate) fn groth16_fixture_for(
-    env: &Env,
-    values: &[ArkFr],
-) -> (VerificationKeyBytes, Groth16Proof) {
+pub(crate) fn groth16_fixture_for(env: &Env, values: &[ArkFr]) -> (VerificationKeyBytes, Groth16Proof) {
     let mut rng = seeded_rng();
     let circuit = NInputCircuit {
         inputs: values.to_vec(),
