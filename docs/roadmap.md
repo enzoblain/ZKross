@@ -85,6 +85,7 @@ The project outlived the hackathon: each part of the repository is brought to th
 |---|------|-----------|------------|--------|-------|-----------|--------|
 | C.2 | Code-quality pass on the bridge services and the indexer: comments, dead code, duplicated logic, tests, a typecheck for `services/bridge` | services | — | `refactor/cleanup-services` | `services/bridge/`, `services/indexer/` | Both services typecheck and pass their tests; no behavior change | ✅ |
 | C.3 | Code-quality pass on the web app: comments, dead code, duplicated logic, stale copy, tests, README | apps | — | `refactor/cleanup-frontend` | `apps/frontend/` | Lint, typecheck, tests and build pass; no behavior change beyond the fixes listed in the PR | ✅ |
+| C.4 | Code-quality pass on the prover: modules, docs, dead code (the unused non-GVK `build_private_transact`, an unused cargo patch), tests against docs/spec.md's vectors | prover | — | `refactor/cleanup-prover` | `prover/` | fmt, clippy and tests pass; the browser prover builds; CLI outputs and public signals unchanged | ✅ |
 | C.8 | Code-quality pass on the Groth16-on-Soroban example: comments, docstrings, tests (failed `record`, `verification_key`, encoder edge cases), ESLint, tutorial fixes; same changes in the published repo | examples | — | `refactor/cleanup-examples` | `examples/groth16-soroban/` | `npm run test:groth16-example`, lint, fmt, clippy and the WASM build pass; both copies match | ✅ |
 
 ## Later
