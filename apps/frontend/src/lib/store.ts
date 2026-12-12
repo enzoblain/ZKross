@@ -68,6 +68,7 @@ export type Transfer = {
    * the next retry deposits again (the earlier note stays watched). */
   depositUnseen?: boolean
   status: TransferStatus
+  /** `trustline` only appears in records from versions before the relayer. */
   txs: Partial<Record<'approve' | 'deposit' | 'bridgeOut' | 'bridgeIn' | 'trustline' | 'withdraw', string>>
   error?: string
 }
@@ -140,6 +141,7 @@ function save(data: Data) {
 
 const listeners = new Set<() => void>()
 
+/** Calls `listener` after every change; returns the unsubscribe function. */
 export function subscribe(listener: () => void) {
   listeners.add(listener)
   return () => {
@@ -147,6 +149,7 @@ export function subscribe(listener: () => void) {
   }
 }
 
+/** Unspent notes on `network` owned by the note key `pk`. */
 export const notes = (network: NetworkId, pk: Hex) =>
   load().notes.filter((n) => n.network === network && n.pk === pk && !n.spent)
 
@@ -160,6 +163,7 @@ export const privateBalance = (network: NetworkId) =>
     .notes.filter((n) => n.network === network && !n.spent)
     .reduce((sum, n) => sum + BigInt(n.amount), 0n)
 
+/** Records a note found in the pool tree, once, and stops watching it. */
 export function addNote(note: Omit<Note, 'spent'>) {
   const data = load()
   const watched = (data.watched ?? []).filter((n) => !(n.network === note.network && n.commitment === note.commitment))
@@ -178,6 +182,7 @@ export function watchNote(note: PendingNote) {
   save(data)
 }
 
+/** Records a merge before it is sent. */
 export function putMerge(m: PendingMerge) {
   const data = load()
   data.merges = (data.merges ?? []).filter((x) => !(x.network === m.network && x.nullifier === m.nullifier))
@@ -185,16 +190,20 @@ export function putMerge(m: PendingMerge) {
   save(data)
 }
 
+/** Forgets a merge once its inputs are seen spent. */
 export function removeMerge(network: NetworkId, nullifier: Hex) {
   const data = load()
   data.merges = (data.merges ?? []).filter((x) => !(x.network === network && x.nullifier === nullifier))
   save(data)
 }
 
+/** Merges on `network` not yet seen landed. */
 export const pendingMerges = (network: NetworkId) => (load().merges ?? []).filter((m) => m.network === network)
 
+/** Deposit and merge notes on `network` not yet seen in the pool tree. */
 export const watchedNotes = (network: NetworkId) => (load().watched ?? []).filter((n) => n.network === network)
 
+/** Marks the notes with these commitments on `network` as spent. */
 export function markSpent(network: NetworkId, commitments: Hex[]) {
   const data = load()
   for (const n of data.notes) if (n.network === network && commitments.includes(n.commitment)) n.spent = true
@@ -207,10 +216,10 @@ export const isLegacy = (t: Transfer) => !t.identity
 /** Nothing is left to do for `t`. */
 export const isFinished = (t: Transfer) => isLegacy(t) || t.status === 'withdrawn' || t.status === 'kept' || t.status === 'refunded'
 
+/** Every transfer, newest first. */
 export const transfers = () => load().transfers.slice().sort((a, b) => b.createdAt - a.createdAt)
 
-export const transfer = (id: string) => load().transfers.find((t) => t.id === id)
-
+/** Saves a transfer, replacing the record with the same id. */
 export function putTransfer(t: Transfer) {
   const data = load()
   const i = data.transfers.findIndex((x) => x.id === t.id)
@@ -219,8 +228,10 @@ export function putTransfer(t: Transfer) {
   save(data)
 }
 
+/** Every standalone deposit and withdrawal, newest first. */
 export const movements = () => (load().movements ?? []).slice().sort((a, b) => b.createdAt - a.createdAt)
 
+/** Saves a deposit or withdrawal, replacing the record with the same id. */
 export function putMovement(m: Movement) {
   const data = load()
   const list = (data.movements ??= [])

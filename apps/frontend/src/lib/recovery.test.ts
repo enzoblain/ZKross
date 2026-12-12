@@ -77,7 +77,6 @@ vi.mock('./pools', async () => {
       return { hash: 'tx' }
     },
     publishedNotes: async () => h.published[network],
-    publishedBridgeOuts: async () => h.bridgeOuts[network],
     publishedHistory: async () => ({ notes: h.published[network], bridgeOuts: h.bridgeOuts[network], source: h.source[network], limited: h.limited.includes(network), indexerError: h.source[network] === 'rpc' ? 'the indexer did not answer' : undefined }),
     isSpent: async (n) => h.spent.has(n),
     isClaimed: async (n) => h.claimed.has(n),

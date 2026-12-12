@@ -22,6 +22,8 @@ export type PageId =
   | 'admin'
 export type Theme = 'dark' | 'light'
 
+const THEME_KEY = 'zkross-theme'
+
 const pages: Record<Exclude<PageId, 'landing'>, () => JSX.Element> = {
   bridge: BridgePage,
   balance: BalancePage,
@@ -35,13 +37,13 @@ const pages: Record<Exclude<PageId, 'landing'>, () => JSX.Element> = {
 function App() {
   const [activePage, setActivePage] = useState<PageId>('landing')
   const [theme, setTheme] = useState<Theme>(() => {
-    const storedTheme = window.localStorage.getItem('zkross-theme')
+    const storedTheme = window.localStorage.getItem(THEME_KEY)
     return storedTheme === 'light' ? 'light' : 'dark'
   })
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    window.localStorage.setItem('zkross-theme', theme)
+    window.localStorage.setItem(THEME_KEY, theme)
   }, [theme])
 
   const navigate = (page: PageId) => {
@@ -49,15 +51,7 @@ function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const content =
-    activePage === 'landing' ? (
-      <LandingPage onNavigate={navigate} />
-    ) : (
-      (() => {
-        const ActivePage = pages[activePage]
-        return <ActivePage key={activePage} />
-      })()
-    )
+  const ActivePage = activePage === 'landing' ? null : pages[activePage]
 
   return (
     <WalletProvider>
@@ -67,7 +61,7 @@ function App() {
         theme={theme}
         onThemeChange={setTheme}
       >
-        {content}
+        {ActivePage ? <ActivePage key={activePage} /> : <LandingPage onNavigate={navigate} />}
       </AppShell>
     </WalletProvider>
   )
