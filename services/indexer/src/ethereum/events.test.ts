@@ -93,6 +93,8 @@ test('the kinds the fixture lacks decode to their canonical fields', () => {
     ['AdminTransferProposed', { admin: addr, pendingAdmin: other }, 'admin_transfer_proposed', { admin: addr, pending_admin: other }],
     ['AdminTransferCancelled', { admin: addr, pendingAdmin: other }, 'admin_transfer_cancelled', { admin: addr, pending_admin: other }],
     ['AdminTransferAccepted', { oldAdmin: addr, newAdmin: other }, 'admin_transfer_accepted', { old_admin: addr, new_admin: other }],
+    ['RootPosterUpdated', { oldRootPoster: addr, newRootPoster: other }, 'root_poster_updated', { old_root_poster: addr, new_root_poster: other }],
+    ['AttesterUpdated', { oldAttester: addr, newAttester: other }, 'attester_updated', { old_attester: addr, new_attester: other }],
   ]
   for (const [eventName, args, name, data] of cases) {
     const e = canonicalizeLog(encoded(eventName, args))

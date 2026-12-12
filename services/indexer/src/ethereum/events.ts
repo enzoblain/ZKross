@@ -54,6 +54,8 @@ const SPECS: Record<string, { name: string; fields: [key: string, arg: string, k
   AdminTransferProposed: { name: 'admin_transfer_proposed', fields: [['admin', 'admin', 'str'], ['pending_admin', 'pendingAdmin', 'str']] },
   AdminTransferCancelled: { name: 'admin_transfer_cancelled', fields: [['admin', 'admin', 'str'], ['pending_admin', 'pendingAdmin', 'str']] },
   AdminTransferAccepted: { name: 'admin_transfer_accepted', fields: [['old_admin', 'oldAdmin', 'str'], ['new_admin', 'newAdmin', 'str']] },
+  RootPosterUpdated: { name: 'root_poster_updated', fields: [['old_root_poster', 'oldRootPoster', 'str'], ['new_root_poster', 'newRootPoster', 'str']] },
+  AttesterUpdated: { name: 'attester_updated', fields: [['old_attester', 'oldAttester', 'str'], ['new_attester', 'newAttester', 'str']] },
 }
 
 /** Event id of a log: `block-txIndex-logIndex` (docs/indexer.md, "Tables"). */
