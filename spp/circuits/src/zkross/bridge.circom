@@ -1,5 +1,14 @@
 pragma circom 2.2.2;
 // ZKross bridge circuits (docs/spec.md B3, B4, B7, B8), built from SPP's templates.
+//
+// BridgeMessage and BridgeAmount are shared by BridgeOut (spend two notes,
+// emit C and a refund note) and BridgeIn (claim C, create two notes). Both
+// expose the same public chain IDs, asset ID, scale and deadline bucket, so a
+// message made on one chain can only be claimed on the chain it names.
+//
+// `nonce` is the GVK encryption nonce. The contracts on both chains pass the
+// external-data hash as its value (no used-nonce set), which is why the
+// external-data hash appears twice in the public inputs.
 
 include "../policyTransaction.circom";
 include "../globalViewKey.circom";
@@ -211,6 +220,7 @@ template BridgeIn(nOuts, levels) {
     signal output c2[nOuts];
     signal output c3[nOuts];
 
+    // Claimed amount and its value on this chain.
     component bridged = BridgeAmount();
     bridged.amount <== amount;
     bridged.scale <== scale;
@@ -240,7 +250,9 @@ template BridgeIn(nOuts, levels) {
     claim.domainSeparation <== 0x08;
     claim.out === claimNullifier;
 
-    // New notes owned by the recipient, worth amount * scale in total.
+    // New notes owned by the recipient, worth amount * scale in total. Each
+    // amount gets the same 248-bit range check as SPP's output notes, so the
+    // sum cannot wrap around the field.
     component outHasher[nOuts];
     component outBits[nOuts];
     var sumOuts = 0;
