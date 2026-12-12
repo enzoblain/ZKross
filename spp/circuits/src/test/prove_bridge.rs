@@ -7,14 +7,23 @@
 //!
 //! `ZKROSS_ARTIFACTS=<dir>` makes the tests load `<dir>/<stem>.wasm` and
 //! `<dir>/<stem>.r1cs` instead of the built artifacts; the mutation script
-//! (`scripts/circuits/mutate.sh`) uses it to run a test against a circuit with
+//! (`scripts/circuits/mutate.mjs`) uses it to run a test against a circuit with
 //! one constraint removed.
+//!
+//! The committed proving keys are read from `spp/testdata/`, which
+//! `scripts/build/sync-spp.sh` seeds from `deployments/zkross/circuit_keys/`.
 #[cfg(test)]
+// Test arithmetic is on small constants and field elements; an overflow would
+// fail the test, not hide a bug.
+#[allow(clippy::arithmetic_side_effects)]
 mod tests {
     use crate::test::utils::{
-        circom_tester::{CircuitKeys, Inputs, build_circuit, load_keys, prove_and_verify_with_keys, r1cs_satisfied},
+        circom_tester::{
+            CircuitKeys, Inputs, build_circuit, load_keys, prove_and_verify_with_keys,
+            r1cs_satisfied,
+        },
         general::{load_artifacts, poseidon2_hash2, poseidon2_hash3, scalar_to_bigint},
-        global_view_key::{Note, admin_public_key, decrypt_note, encrypt_note, Ciphertext},
+        global_view_key::{Ciphertext, Note, admin_public_key, decrypt_note, encrypt_note},
         keypair::{derive_public_key, sign},
         merkle_tree::PrefixTree,
         transaction::{commitment, nullifier, prepopulated_prefix},
@@ -39,7 +48,10 @@ mod tests {
         match std::env::var("ZKROSS_ARTIFACTS") {
             Ok(dir) => {
                 let dir = PathBuf::from(dir);
-                Ok((dir.join(format!("{stem}.wasm")), dir.join(format!("{stem}.r1cs"))))
+                Ok((
+                    dir.join(format!("{stem}.wasm")),
+                    dir.join(format!("{stem}.r1cs")),
+                ))
             }
             Err(_) => load_artifacts(stem),
         }
@@ -66,7 +78,15 @@ mod tests {
     }
 
     /// docs/spec.md B3.
-    fn bridge_message(amount: Scalar, asset: Scalar, src: Scalar, dst: Scalar, pk: Scalar, secret: Scalar, deadline: Scalar) -> Scalar {
+    fn bridge_message(
+        amount: Scalar,
+        asset: Scalar,
+        src: Scalar,
+        dst: Scalar,
+        pk: Scalar,
+        secret: Scalar,
+        deadline: Scalar,
+    ) -> Scalar {
         let tag = Some(s(TAG_BRIDGE));
         let h1 = poseidon2_hash3(amount, asset, src, tag);
         let h2 = poseidon2_hash3(h1, dst, pk, tag);
@@ -153,12 +173,30 @@ mod tests {
             d: admin().1,
             nonce: s(0xFEED_FACE),
             in_notes: vec![
-                InputNote { leaf_index: 3, priv_key: s(111), blinding: s(11), amount: s(12_345_678) },
-                InputNote { leaf_index: 8, priv_key: s(222), blinding: s(22), amount: s(1_000) },
+                InputNote {
+                    leaf_index: 3,
+                    priv_key: s(111),
+                    blinding: s(11),
+                    amount: s(12_345_678),
+                },
+                InputNote {
+                    leaf_index: 8,
+                    priv_key: s(222),
+                    blinding: s(22),
+                    amount: s(1_000),
+                },
             ],
             change: vec![
-                OutputNote { pub_key: derive_public_key(s(333)), blinding: s(33), amount: s(1_000) },
-                OutputNote { pub_key: derive_public_key(s(444)), blinding: s(44), amount: s(8) },
+                OutputNote {
+                    pub_key: derive_public_key(s(333)),
+                    blinding: s(33),
+                    amount: s(1_000),
+                },
+                OutputNote {
+                    pub_key: derive_public_key(s(444)),
+                    blinding: s(44),
+                    amount: s(8),
+                },
             ],
             amount: s(1_234_567),
             scale: s(10),
@@ -187,14 +225,30 @@ mod tests {
 
         /// C with one field changed by `f`, the others the case's.
         fn bridge_message_with(&self, f: impl FnOnce(&mut [Scalar; 7])) -> Scalar {
-            let mut v = [self.amount, self.asset, self.src, self.dst, self.recipient_pk, self.claim_secret, self.deadline];
+            let mut v = [
+                self.amount,
+                self.asset,
+                self.src,
+                self.dst,
+                self.recipient_pk,
+                self.claim_secret,
+                self.deadline,
+            ];
             f(&mut v);
             bridge_message(v[0], v[1], v[2], v[3], v[4], v[5], v[6])
         }
 
         fn bridge_message(&self) -> Scalar {
             self.bridge_message_override.unwrap_or_else(|| {
-                bridge_message(self.amount, self.asset, self.src, self.dst, self.recipient_pk, self.claim_secret, self.deadline)
+                bridge_message(
+                    self.amount,
+                    self.asset,
+                    self.src,
+                    self.dst,
+                    self.recipient_pk,
+                    self.claim_secret,
+                    self.deadline,
+                )
             })
         }
 
@@ -204,7 +258,11 @@ mod tests {
         }
 
         fn change_commitments(&self) -> Vec<Scalar> {
-            let mut v: Vec<Scalar> = self.change.iter().map(|o| commitment(o.amount, o.pub_key, o.blinding)).collect();
+            let mut v: Vec<Scalar> = self
+                .change
+                .iter()
+                .map(|o| commitment(o.amount, o.pub_key, o.blinding))
+                .collect();
             if let Some(c) = self.change_commitment0_override {
                 v[0] = c;
             }
@@ -215,13 +273,33 @@ mod tests {
         fn ciphertexts(&self) -> Vec<Ciphertext> {
             let mut notes = Vec::new();
             for (k, n) in self.in_notes.iter().enumerate() {
-                notes.push(Note { pk: derive_public_key(n.priv_key), amount: n.amount, blinding: n.blinding, salt: s(IN_SALTS[k]) });
+                notes.push(Note {
+                    pk: derive_public_key(n.priv_key),
+                    amount: n.amount,
+                    blinding: n.blinding,
+                    salt: s(IN_SALTS[k]),
+                });
             }
             for (k, o) in self.change.iter().enumerate() {
-                notes.push(Note { pk: o.pub_key, amount: o.amount, blinding: o.blinding, salt: s(OUT_SALTS[k]) });
+                notes.push(Note {
+                    pk: o.pub_key,
+                    amount: o.amount,
+                    blinding: o.blinding,
+                    salt: s(OUT_SALTS[k]),
+                });
             }
-            notes.push(Note { pk: self.refund_pk, amount: self.value(), blinding: self.refund_blinding, salt: s(REFUND_SALT) });
-            notes.push(Note { pk: self.recipient_pk, amount: self.amount, blinding: self.claim_secret, salt: s(BRIDGE_SALT) });
+            notes.push(Note {
+                pk: self.refund_pk,
+                amount: self.value(),
+                blinding: self.refund_blinding,
+                salt: s(REFUND_SALT),
+            });
+            notes.push(Note {
+                pk: self.recipient_pk,
+                amount: self.amount,
+                blinding: self.claim_secret,
+                salt: s(BRIDGE_SALT),
+            });
             notes
                 .iter()
                 .enumerate()
@@ -254,29 +332,47 @@ mod tests {
             inputs.set("dstChain", self.dst);
             inputs.set("deadlineBucket", self.deadline);
 
-            inputs.set("inAmount", notes.iter().map(|n| n.amount).collect::<Vec<_>>());
+            inputs.set(
+                "inAmount",
+                notes.iter().map(|n| n.amount).collect::<Vec<_>>(),
+            );
             let mut keys: Vec<Scalar> = notes.iter().map(|n| n.priv_key).collect();
             if self.private_key_tamper {
                 keys[0] += s(1);
             }
             inputs.set("inPrivateKey", keys);
-            inputs.set("inBlinding", notes.iter().map(|n| n.blinding).collect::<Vec<_>>());
+            inputs.set(
+                "inBlinding",
+                notes.iter().map(|n| n.blinding).collect::<Vec<_>>(),
+            );
             inputs.set("inPathIndices", witness.path_indices.clone());
             let mut path = witness.path_elements_flat.clone();
             if self.path_element_tamper {
                 path[0] += BigInt::from(1);
             }
             inputs.set("inPathElements", path);
-            inputs.set("outAmount", self.change.iter().map(|o| o.amount).collect::<Vec<_>>());
-            inputs.set("outPubkey", self.change.iter().map(|o| o.pub_key).collect::<Vec<_>>());
-            inputs.set("outBlinding", self.change.iter().map(|o| o.blinding).collect::<Vec<_>>());
+            inputs.set(
+                "outAmount",
+                self.change.iter().map(|o| o.amount).collect::<Vec<_>>(),
+            );
+            inputs.set(
+                "outPubkey",
+                self.change.iter().map(|o| o.pub_key).collect::<Vec<_>>(),
+            );
+            inputs.set(
+                "outBlinding",
+                self.change.iter().map(|o| o.blinding).collect::<Vec<_>>(),
+            );
             inputs.set("amount", self.amount);
             inputs.set("recipientPk", self.recipient_pk);
             inputs.set("claimSecret", self.claim_secret);
             inputs.set("refundPk", self.refund_pk);
             inputs.set("refundBlinding", self.refund_blinding);
             inputs.set("inSalt", IN_SALTS.iter().map(|&v| s(v)).collect::<Vec<_>>());
-            inputs.set("outSalt", OUT_SALTS.iter().map(|&v| s(v)).collect::<Vec<_>>());
+            inputs.set(
+                "outSalt",
+                OUT_SALTS.iter().map(|&v| s(v)).collect::<Vec<_>>(),
+            );
             inputs.set("refundSalt", s(REFUND_SALT));
             inputs.set("bridgeSalt", s(BRIDGE_SALT));
             Ok(inputs)
@@ -286,12 +382,24 @@ mod tests {
         fn expected_publics(&self) -> Result<Vec<Scalar>> {
             let case = TxCase::new(self.in_notes.clone(), self.change.clone());
             let exclude: Vec<usize> = self.in_notes.iter().map(|n| n.leaf_index).collect();
-            let witness = prepare_transaction_witness(&case, prepopulated_prefix(0xABCD, &exclude, 64), LEVELS)?;
+            let witness = prepare_transaction_witness(
+                &case,
+                prepopulated_prefix(0xABCD, &exclude, 64),
+                LEVELS,
+            )?;
             let mut v = field_major(&self.ciphertexts());
             v.extend([self.d.0, self.d.1, self.nonce, witness.root, self.nonce]);
             v.extend(witness.nullifiers.iter().copied());
             v.extend(self.change_commitments());
-            v.extend([self.bridge_message(), self.refund_commitment(), self.scale, self.asset, self.src, self.dst, self.deadline]);
+            v.extend([
+                self.bridge_message(),
+                self.refund_commitment(),
+                self.scale,
+                self.asset,
+                self.src,
+                self.dst,
+                self.deadline,
+            ]);
             Ok(v)
         }
     }
@@ -312,7 +420,10 @@ mod tests {
     #[test]
     fn bridge_out_computes_the_expected_public_signals() -> Result<()> {
         let c = out_case();
-        assert_eq!(computed_publics("bridge_out", &c.inputs()?)?, c.expected_publics()?);
+        assert_eq!(
+            computed_publics("bridge_out", &c.inputs()?)?,
+            c.expected_publics()?
+        );
         Ok(())
     }
 
@@ -320,8 +431,15 @@ mod tests {
     #[test]
     fn bridge_out_c_carries_exactly_the_bridged_amount() -> Result<()> {
         let mut c = out_case();
-        c.bridge_message_override =
-            Some(bridge_message(c.amount + s(1), c.asset, c.src, c.dst, c.recipient_pk, c.claim_secret, c.deadline));
+        c.bridge_message_override = Some(bridge_message(
+            c.amount + s(1),
+            c.asset,
+            c.src,
+            c.dst,
+            c.recipient_pk,
+            c.claim_secret,
+            c.deadline,
+        ));
         assert!(!out_accepted(&c)?);
         Ok(())
     }
@@ -333,8 +451,12 @@ mod tests {
         let mut inputs = c.inputs()?;
         let case = TxCase::new(c.in_notes.clone(), c.change.clone());
         let exclude: Vec<usize> = c.in_notes.iter().map(|n| n.leaf_index).collect();
-        let w = prepare_transaction_witness(&case, prepopulated_prefix(0xABCD, &exclude, 64), LEVELS)?;
-        inputs.set("inputNullifier", vec![w.nullifiers[0] + s(1), w.nullifiers[1]]);
+        let w =
+            prepare_transaction_witness(&case, prepopulated_prefix(0xABCD, &exclude, 64), LEVELS)?;
+        inputs.set(
+            "inputNullifier",
+            vec![w.nullifiers[0] + s(1), w.nullifiers[1]],
+        );
         assert!(!accepted("bridge_out", &inputs)?);
         Ok(())
     }
@@ -343,7 +465,8 @@ mod tests {
     fn bridge_out_valid_case_proves_with_committed_keys_in_spec_order() -> Result<()> {
         let c = out_case();
         let (wasm, r1cs) = artifacts("bridge_out")?;
-        let res = prove_and_verify_with_keys(&wasm, &r1cs, &c.inputs()?, &committed_keys("bridge_out")?)?;
+        let res =
+            prove_and_verify_with_keys(&wasm, &r1cs, &c.inputs()?, &committed_keys("bridge_out")?)?;
         assert!(res.verified, "valid bridge_out proof must verify");
         assert_eq!(res.public_inputs.len(), 46);
         assert_eq!(
@@ -362,10 +485,19 @@ mod tests {
         let (d_priv, _) = admin();
         let cts = c.ciphertexts();
         let refund = decrypt_note(&cts[4], d_priv);
-        assert_eq!((refund.pk, refund.amount, refund.blinding), (c.refund_pk, c.value(), c.refund_blinding));
+        assert_eq!(
+            (refund.pk, refund.amount, refund.blinding),
+            (c.refund_pk, c.value(), c.refund_blinding)
+        );
         let msg = decrypt_note(&cts[5], d_priv);
-        assert_eq!((msg.pk, msg.amount, msg.blinding), (c.recipient_pk, c.amount, c.claim_secret));
-        assert_eq!(claim_nullifier(msg.blinding), claim_nullifier(c.claim_secret));
+        assert_eq!(
+            (msg.pk, msg.amount, msg.blinding),
+            (c.recipient_pk, c.amount, c.claim_secret)
+        );
+        assert_eq!(
+            claim_nullifier(msg.blinding),
+            claim_nullifier(c.claim_secret)
+        );
         assert!(out_accepted(&c)?);
         Ok(())
     }
@@ -415,7 +547,8 @@ mod tests {
         let mut inputs = c.inputs()?;
         let case = TxCase::new(c.in_notes.clone(), c.change.clone());
         let exclude: Vec<usize> = c.in_notes.iter().map(|n| n.leaf_index).collect();
-        let w = prepare_transaction_witness(&case, prepopulated_prefix(0xABCD, &exclude, 64), LEVELS)?;
+        let w =
+            prepare_transaction_witness(&case, prepopulated_prefix(0xABCD, &exclude, 64), LEVELS)?;
         let n = &c.in_notes[0];
         let wrong = n.priv_key + s(1);
         let cm = commitment(n.amount, derive_public_key(wrong), n.blinding);
@@ -505,7 +638,8 @@ mod tests {
     #[test]
     fn bridge_out_rejects_a_refund_note_worth_less() -> Result<()> {
         let mut c = out_case();
-        c.refund_commitment_override = Some(commitment(c.value() - s(1), c.refund_pk, c.refund_blinding));
+        c.refund_commitment_override =
+            Some(commitment(c.value() - s(1), c.refund_pk, c.refund_blinding));
         assert!(!out_accepted(&c)?);
         Ok(())
     }
@@ -524,14 +658,16 @@ mod tests {
     fn bridge_out_rejects_any_tampered_ciphertext_wire() -> Result<()> {
         let inputs = out_case().inputs()?;
         for wire in 1..=30 {
-            assert!(!accepted_with_tampered_wire("bridge_out", &inputs, wire)?, "output wire {wire}");
+            assert!(
+                !accepted_with_tampered_wire("bridge_out", &inputs, wire)?,
+                "output wire {wire}"
+            );
         }
         Ok(())
     }
 
     /// A proof made with another admin key fails against the pool's key (the
-    /// contract supplies D; docs/history/hackathon/plan.md: ciphertext under a
-    /// different admin key).
+    /// contract supplies D; docs/history/hackathon/plan.md: ciphertext under a different admin key).
     #[test]
     fn bridge_out_proof_under_another_admin_key_fails_verification() -> Result<()> {
         let mut c = out_case();
@@ -539,12 +675,17 @@ mod tests {
         let (wasm, r1cs) = artifacts("bridge_out")?;
         let keys = committed_keys("bridge_out")?;
         let res = prove_and_verify_with_keys(&wasm, &r1cs, &c.inputs()?, &keys)?;
-        assert!(res.verified, "the proof is valid for the key it was made with");
+        assert!(
+            res.verified,
+            "the proof is valid for the key it was made with"
+        );
         let mut publics = res.public_inputs.clone();
         let pool_d = admin().1;
         publics[30] = pool_d.0;
         publics[31] = pool_d.1;
-        let ok = Groth16::<Bn254, CircomReduction>::verify_with_processed_vk(&keys.pvk, &publics, &res.proof)?;
+        let ok = Groth16::<Bn254, CircomReduction>::verify_with_processed_vk(
+            &keys.pvk, &publics, &res.proof,
+        )?;
         assert!(!ok);
         Ok(())
     }
@@ -569,8 +710,13 @@ mod tests {
     fn wire_is_constrained(stem: &str, inputs: &Inputs, wire: usize) -> Result<bool> {
         let (wasm, r1cs) = artifacts(stem)?;
         let circuit = build_circuit(&wasm, &r1cs, inputs)?;
-        let used = |lc: &Vec<(usize, Scalar)>| lc.iter().any(|(w, coeff)| *w == wire && *coeff != s(0));
-        Ok(circuit.r1cs.constraints.iter().any(|(a, b, c)| used(a) || used(b) || used(c)))
+        let used =
+            |lc: &Vec<(usize, Scalar)>| lc.iter().any(|(w, coeff)| *w == wire && *coeff != s(0));
+        Ok(circuit
+            .r1cs
+            .constraints
+            .iter()
+            .any(|(a, b, c)| used(a) || used(b) || used(c)))
     }
 
     /// C-4 (O28): on Stellar the public scale is 10; a value computed with
@@ -642,8 +788,12 @@ mod tests {
         let mut c = out_case();
         let publics = computed_publics("bridge_out", &c.inputs()?)?;
         let refund = decrypt_note(&ciphertexts_in(&publics, 6)[4], admin().0);
-        assert_eq!(commitment(refund.amount, refund.pk, refund.blinding), c.refund_commitment());
-        c.refund_commitment_override = Some(commitment(c.value(), c.refund_pk + s(1), c.refund_blinding));
+        assert_eq!(
+            commitment(refund.amount, refund.pk, refund.blinding),
+            c.refund_commitment()
+        );
+        c.refund_commitment_override =
+            Some(commitment(c.value(), c.refund_pk + s(1), c.refund_blinding));
         assert!(!out_accepted(&c)?);
         Ok(())
     }
@@ -659,7 +809,11 @@ mod tests {
         for (k, ct) in cts.iter().enumerate() {
             let got = decrypt_note(ct, admin().0);
             let want = decrypt_note(&expected[k], admin().0);
-            assert_eq!((got.pk, got.amount, got.blinding), (want.pk, want.amount, want.blinding), "ciphertext {k}");
+            assert_eq!(
+                (got.pk, got.amount, got.blinding),
+                (want.pk, want.amount, want.blinding),
+                "ciphertext {k}"
+            );
         }
         Ok(())
     }
@@ -672,7 +826,11 @@ mod tests {
         inputs.set("extDataHash", s(0xE7DA7A));
         let (wasm, r1cs) = artifacts("bridge_out")?;
         let circuit = build_circuit(&wasm, &r1cs, &inputs)?;
-        assert_eq!(circuit.witness.as_ref().context("no witness")?[35], s(0xE7DA7A), "wire 35 is extDataHash");
+        assert_eq!(
+            circuit.witness.as_ref().context("no witness")?[35],
+            s(0xE7DA7A),
+            "wire 35 is extDataHash"
+        );
         assert!(wire_is_constrained("bridge_out", &inputs, 35)?);
         Ok(())
     }
@@ -685,7 +843,8 @@ mod tests {
         let mut inputs = c.inputs()?;
         let case = TxCase::new(c.in_notes.clone(), c.change.clone());
         let exclude: Vec<usize> = c.in_notes.iter().map(|n| n.leaf_index).collect();
-        let w = prepare_transaction_witness(&case, prepopulated_prefix(0xABCD, &exclude, 64), LEVELS)?;
+        let w =
+            prepare_transaction_witness(&case, prepopulated_prefix(0xABCD, &exclude, 64), LEVELS)?;
         let n = &c.in_notes[0];
         let aliased = w.path_indices[0] + s(1u64 << LEVELS);
         let cm = commitment(n.amount, derive_public_key(n.priv_key), n.blinding);
@@ -778,17 +937,34 @@ mod tests {
             if let Some(leaf) = self.leaf_override {
                 return leaf;
             }
-            let (amount, asset, src, dst, deadline) =
-                self.leaf_fields.unwrap_or((self.amount, self.asset, self.src, self.dst, self.deadline));
-            bridge_message(amount, asset, src, dst, self.recipient_pk, self.claim_secret, deadline)
+            let (amount, asset, src, dst, deadline) = self.leaf_fields.unwrap_or((
+                self.amount,
+                self.asset,
+                self.src,
+                self.dst,
+                self.deadline,
+            ));
+            bridge_message(
+                amount,
+                asset,
+                src,
+                dst,
+                self.recipient_pk,
+                self.claim_secret,
+                deadline,
+            )
         }
 
         /// The outbox as the contracts build it (B6): pairs (C, 0), with our
         /// message at an even index among other messages.
         fn tree(&self) -> PrefixTree {
             let mut leaves = Vec::new();
-            for i in 0..8u64 {
-                leaves.push(if i as usize == OUTBOX_INDEX { self.leaf() } else { s(0x1000 + i) });
+            for (i, tag) in (0x1000..0x1008u64).enumerate() {
+                leaves.push(if i == OUTBOX_INDEX {
+                    self.leaf()
+                } else {
+                    s(tag)
+                });
                 leaves.push(s(0));
             }
             // leaf index of C = 2 * OUTBOX_INDEX
@@ -800,7 +976,13 @@ mod tests {
         }
 
         fn commitments(&self) -> [Scalar; 2] {
-            let mut v = [0, 1].map(|k| commitment(self.out_amounts[k], self.recipient_pk, self.out_blindings[k]));
+            let mut v = [0, 1].map(|k| {
+                commitment(
+                    self.out_amounts[k],
+                    self.recipient_pk,
+                    self.out_blindings[k],
+                )
+            });
             if let Some(c) = self.commitment0_override {
                 v[0] = c;
             }
@@ -810,7 +992,12 @@ mod tests {
         fn ciphertexts(&self) -> Vec<Ciphertext> {
             (0..2)
                 .map(|k| {
-                    let note = Note { pk: self.recipient_pk, amount: self.out_amounts[k], blinding: self.out_blindings[k], salt: s(IN_OUT_SALTS[k]) };
+                    let note = Note {
+                        pk: self.recipient_pk,
+                        amount: self.out_amounts[k],
+                        blinding: self.out_blindings[k],
+                        salt: s(IN_OUT_SALTS[k]),
+                    };
                     encrypt_note(&note, self.d, self.nonce, s(k as u64))
                 })
                 .collect()
@@ -828,7 +1015,11 @@ mod tests {
             inputs.set("nonce", self.nonce);
             inputs.set("remoteRoot", self.root_override.unwrap_or(tree.root()));
             inputs.set("extDataHash", self.nonce);
-            inputs.set("claimNullifier", self.claim_nullifier_override.unwrap_or(claim_nullifier(self.claim_secret)));
+            inputs.set(
+                "claimNullifier",
+                self.claim_nullifier_override
+                    .unwrap_or(claim_nullifier(self.claim_secret)),
+            );
             inputs.set("outputCommitment", self.commitments().to_vec());
             inputs.set("scale", self.scale);
             inputs.set("assetId", self.asset);
@@ -842,13 +1033,23 @@ mod tests {
             inputs.set("pathElements", path);
             inputs.set("outAmount", self.out_amounts.to_vec());
             inputs.set("outBlinding", self.out_blindings.to_vec());
-            inputs.set("outSalt", IN_OUT_SALTS.iter().map(|&v| s(v)).collect::<Vec<_>>());
+            inputs.set(
+                "outSalt",
+                IN_OUT_SALTS.iter().map(|&v| s(v)).collect::<Vec<_>>(),
+            );
             inputs
         }
 
         fn expected_publics(&self) -> Vec<Scalar> {
             let mut v = field_major(&self.ciphertexts());
-            v.extend([self.d.0, self.d.1, self.nonce, self.tree().root(), self.nonce, claim_nullifier(self.claim_secret)]);
+            v.extend([
+                self.d.0,
+                self.d.1,
+                self.nonce,
+                self.tree().root(),
+                self.nonce,
+                claim_nullifier(self.claim_secret),
+            ]);
             v.extend(self.commitments());
             v.extend([self.scale, self.asset, self.src, self.dst, self.deadline]);
             v
@@ -879,7 +1080,9 @@ mod tests {
         let other = c.recipient_pk + s(1);
         inputs.set(
             "outputCommitment",
-            (0..2).map(|k| commitment(c.out_amounts[k], other, c.out_blindings[k])).collect::<Vec<_>>(),
+            (0..2)
+                .map(|k| commitment(c.out_amounts[k], other, c.out_blindings[k]))
+                .collect::<Vec<_>>(),
         );
         assert!(!accepted("bridge_in", &inputs)?);
         Ok(())
@@ -888,7 +1091,10 @@ mod tests {
     #[test]
     fn bridge_in_computes_the_expected_public_signals() -> Result<()> {
         let c = in_case();
-        assert_eq!(computed_publics("bridge_in", &c.inputs())?, c.expected_publics());
+        assert_eq!(
+            computed_publics("bridge_in", &c.inputs())?,
+            c.expected_publics()
+        );
         Ok(())
     }
 
@@ -896,7 +1102,8 @@ mod tests {
     fn bridge_in_valid_case_proves_with_committed_keys_in_spec_order() -> Result<()> {
         let c = in_case();
         let (wasm, r1cs) = artifacts("bridge_in")?;
-        let res = prove_and_verify_with_keys(&wasm, &r1cs, &c.inputs(), &committed_keys("bridge_in")?)?;
+        let res =
+            prove_and_verify_with_keys(&wasm, &r1cs, &c.inputs(), &committed_keys("bridge_in")?)?;
         assert!(res.verified);
         assert_eq!(res.public_inputs.len(), 23);
         assert_eq!(res.public_inputs, c.expected_publics());
@@ -911,7 +1118,10 @@ mod tests {
         let c = in_case();
         assert_eq!(out.bridge_message(), c.leaf());
         let msg = decrypt_note(&out.ciphertexts()[5], admin().0);
-        assert_eq!(claim_nullifier(msg.blinding), claim_nullifier(c.claim_secret));
+        assert_eq!(
+            claim_nullifier(msg.blinding),
+            claim_nullifier(c.claim_secret)
+        );
         assert!(in_accepted(&c)?);
         Ok(())
     }
@@ -977,7 +1187,11 @@ mod tests {
     fn bridge_in_rejects_a_wrong_output_commitment() -> Result<()> {
         let mut c = in_case();
         // A note for someone else than the recipient.
-        c.commitment0_override = Some(commitment(c.out_amounts[0], derive_public_key(s(999)), c.out_blindings[0]));
+        c.commitment0_override = Some(commitment(
+            c.out_amounts[0],
+            derive_public_key(s(999)),
+            c.out_blindings[0],
+        ));
         assert!(!in_accepted(&c)?);
         Ok(())
     }
@@ -1000,9 +1214,8 @@ mod tests {
         Ok(())
     }
 
-    /// The leaf was built for another destination chain
-    /// (docs/history/hackathon/plan.md: wrong chain ID); the root and path are
-    /// for that leaf.
+    /// The leaf was built for another destination chain (docs/history/hackathon/plan.md: wrong chain
+    /// ID); the root and path are for that leaf.
     #[test]
     fn bridge_in_rejects_a_message_for_another_chain() -> Result<()> {
         let mut c = in_case();
@@ -1026,7 +1239,10 @@ mod tests {
     fn bridge_in_rejects_any_tampered_ciphertext_wire() -> Result<()> {
         let inputs = in_case().inputs();
         for wire in 1..=10 {
-            assert!(!accepted_with_tampered_wire("bridge_in", &inputs, wire)?, "output wire {wire}");
+            assert!(
+                !accepted_with_tampered_wire("bridge_in", &inputs, wire)?,
+                "output wire {wire}"
+            );
         }
         Ok(())
     }
@@ -1092,10 +1308,16 @@ mod tests {
         c.recipient_pk = hex("0x06a49f2251f94f6a938df4a314e2edc65e9248374a3ffcab8bf5db79be65ede5");
         c.claim_secret = hex("0x16662d8bb77f55d75e6c926ed1f442af3da6b33b67712f593d15c439e793ca26");
         c.deadline = s(493_000);
-        assert_eq!(c.leaf(), hex("0x02c044ae68d5b5f49a84c83a1d6fac77d69929054971f6fd8415c80f99cf98e7"));
-        c.claim_nullifier_override = Some(poseidon2_hash2(c.claim_secret, s(1), Some(s(TAG_CLAIM))));
+        assert_eq!(
+            c.leaf(),
+            hex("0x02c044ae68d5b5f49a84c83a1d6fac77d69929054971f6fd8415c80f99cf98e7")
+        );
+        c.claim_nullifier_override =
+            Some(poseidon2_hash2(c.claim_secret, s(1), Some(s(TAG_CLAIM))));
         assert!(!in_accepted(&c)?);
-        c.claim_nullifier_override = Some(hex("0x0ee9fbd40a110c62fbef35ac20370dca69b5f6aed5e8f6d18b3cb5d256ee4f53"));
+        c.claim_nullifier_override = Some(hex(
+            "0x0ee9fbd40a110c62fbef35ac20370dca69b5f6aed5e8f6d18b3cb5d256ee4f53",
+        ));
         assert!(in_accepted(&c)?);
         Ok(())
     }
@@ -1107,7 +1329,11 @@ mod tests {
         let publics = computed_publics("bridge_in", &c.inputs())?;
         for (k, ct) in ciphertexts_in(&publics, 2).iter().enumerate() {
             let n = decrypt_note(ct, admin().0);
-            assert_eq!((n.pk, n.amount, n.blinding), (c.recipient_pk, c.out_amounts[k], c.out_blindings[k]), "ciphertext {k}");
+            assert_eq!(
+                (n.pk, n.amount, n.blinding),
+                (c.recipient_pk, c.out_amounts[k], c.out_blindings[k]),
+                "ciphertext {k}"
+            );
         }
         Ok(())
     }
@@ -1120,14 +1346,21 @@ mod tests {
         inputs.set("extDataHash", s(0xE7DA7A));
         let (wasm, r1cs) = artifacts("bridge_in")?;
         let circuit = build_circuit(&wasm, &r1cs, &inputs)?;
-        assert_eq!(circuit.witness.as_ref().context("no witness")?[15], s(0xE7DA7A), "wire 15 is extDataHash");
+        assert_eq!(
+            circuit.witness.as_ref().context("no witness")?[15],
+            s(0xE7DA7A),
+            "wire 15 is extDataHash"
+        );
         assert!(wire_is_constrained("bridge_in", &inputs, 15)?);
         Ok(())
     }
 
     fn hex(v: &str) -> Scalar {
         use ark_ff::PrimeField;
-        let bytes = (0..64).step_by(2).map(|i| u8::from_str_radix(&v[2 + i..4 + i], 16).expect("hex")).collect::<Vec<u8>>();
+        let bytes = (0..64)
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&v[2 + i..4 + i], 16).expect("hex"))
+            .collect::<Vec<u8>>();
         Scalar::from_be_bytes_mod_order(&bytes)
     }
 
@@ -1137,27 +1370,59 @@ mod tests {
     #[test]
     fn spec_vectors_match() {
         let cases = [
-            (1_234_567u64, Scalar::from(STELLAR_TESTNET), s(SEPOLIA),
-             "0x06a49f2251f94f6a938df4a314e2edc65e9248374a3ffcab8bf5db79be65ede5",
-             "0x16662d8bb77f55d75e6c926ed1f442af3da6b33b67712f593d15c439e793ca26", 493_000u64,
-             "0x02c044ae68d5b5f49a84c83a1d6fac77d69929054971f6fd8415c80f99cf98e7",
-             "0x0ee9fbd40a110c62fbef35ac20370dca69b5f6aed5e8f6d18b3cb5d256ee4f53", 12_345_670u64,
-             "0x1e1acb38c9a7381f619b9cdfb7c93b613ba78cb2b9c033d961a232152b5edfe6",
-             "0x119a4c4d78ef24ac6ba2815a0685b43e38e94339126d00175c344ddc3be93e58",
-             "0x12ff142fbab872cf42419e33e3d4af38725dad8890d3a64a136810a3acd2ca54"),
-            (2_000_000u64, s(SEPOLIA), Scalar::from(STELLAR_TESTNET),
-             "0x2a1740d6a459e41e33e2a01ffb57db12c238f6444f9d7fe327b14c310774cbf8",
-             "0x121d96a67ff34b4424a240400d329d241c47e6d3eeb44d0fe6bfb145a6a1cc53", 494_000u64,
-             "0x198926851845855259094c0c0ca0043e33062140c9ce82a3265b4d90af65dc55",
-             "0x28450f3d1ca1fde1b4bd66df1b19b89266fca679dcf328c36f0a63e12839239e", 2_000_000u64,
-             "0x2d9553606bd68c60487faaeac16f70ea3b4451abaed7e904963e3bddcf3924e1",
-             "0x0682e112e8f199c12030998e1311a56537b850f0674cb1e642d3aa990220a5a4",
-             "0x0e95e66bfe232e444375cef7521ab4c60de171e232e2473cd7c59e2aa7eb8685"),
+            (
+                1_234_567u64,
+                Scalar::from(STELLAR_TESTNET),
+                s(SEPOLIA),
+                "0x06a49f2251f94f6a938df4a314e2edc65e9248374a3ffcab8bf5db79be65ede5",
+                "0x16662d8bb77f55d75e6c926ed1f442af3da6b33b67712f593d15c439e793ca26",
+                493_000u64,
+                "0x02c044ae68d5b5f49a84c83a1d6fac77d69929054971f6fd8415c80f99cf98e7",
+                "0x0ee9fbd40a110c62fbef35ac20370dca69b5f6aed5e8f6d18b3cb5d256ee4f53",
+                12_345_670u64,
+                "0x1e1acb38c9a7381f619b9cdfb7c93b613ba78cb2b9c033d961a232152b5edfe6",
+                "0x119a4c4d78ef24ac6ba2815a0685b43e38e94339126d00175c344ddc3be93e58",
+                "0x12ff142fbab872cf42419e33e3d4af38725dad8890d3a64a136810a3acd2ca54",
+            ),
+            (
+                2_000_000u64,
+                s(SEPOLIA),
+                Scalar::from(STELLAR_TESTNET),
+                "0x2a1740d6a459e41e33e2a01ffb57db12c238f6444f9d7fe327b14c310774cbf8",
+                "0x121d96a67ff34b4424a240400d329d241c47e6d3eeb44d0fe6bfb145a6a1cc53",
+                494_000u64,
+                "0x198926851845855259094c0c0ca0043e33062140c9ce82a3265b4d90af65dc55",
+                "0x28450f3d1ca1fde1b4bd66df1b19b89266fca679dcf328c36f0a63e12839239e",
+                2_000_000u64,
+                "0x2d9553606bd68c60487faaeac16f70ea3b4451abaed7e904963e3bddcf3924e1",
+                "0x0682e112e8f199c12030998e1311a56537b850f0674cb1e642d3aa990220a5a4",
+                "0x0e95e66bfe232e444375cef7521ab4c60de171e232e2473cd7c59e2aa7eb8685",
+            ),
         ];
-        for (amount, src, dst, pk, secret, deadline, c, claim, refund_value, refund_pk, refund_blinding, refund) in cases {
-            assert_eq!(bridge_message(s(amount), s(1), src, dst, hex(pk), hex(secret), s(deadline)), hex(c));
+        for (
+            amount,
+            src,
+            dst,
+            pk,
+            secret,
+            deadline,
+            c,
+            claim,
+            refund_value,
+            refund_pk,
+            refund_blinding,
+            refund,
+        ) in cases
+        {
+            assert_eq!(
+                bridge_message(s(amount), s(1), src, dst, hex(pk), hex(secret), s(deadline)),
+                hex(c)
+            );
             assert_eq!(claim_nullifier(hex(secret)), hex(claim));
-            assert_eq!(commitment(s(refund_value), hex(refund_pk), hex(refund_blinding)), hex(refund));
+            assert_eq!(
+                commitment(s(refund_value), hex(refund_pk), hex(refund_blinding)),
+                hex(refund)
+            );
         }
     }
 
@@ -1167,7 +1432,10 @@ mod tests {
         let c = in_case();
         for (k, ct) in c.ciphertexts().iter().enumerate() {
             let n = decrypt_note(ct, admin().0);
-            assert_eq!((n.pk, n.amount, n.blinding), (c.recipient_pk, c.out_amounts[k], c.out_blindings[k]));
+            assert_eq!(
+                (n.pk, n.amount, n.blinding),
+                (c.recipient_pk, c.out_amounts[k], c.out_blindings[k])
+            );
         }
         Ok(())
     }
