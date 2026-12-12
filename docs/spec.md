@@ -194,7 +194,7 @@ digest  = keccak256(message)
 
 ### B13. Configuration
 
-- **Ethereum:** the bridge configuration is a constructor argument (immutable).
+- **Ethereum:** the bridge configuration is a constructor argument. The chain and asset ids and the two bridge verifiers are immutable; the root poster and the attester are operator keys the admin can replace (`updateRootPoster`, `updateAttester`, events `RootPosterUpdated` and `AttesterUpdated`), so a leaked key does not force a redeploy. Rotation exists from the next Ethereum deployment (task R.1); the deployed pool has both immutable.
 - **Stellar:** SPP's constructor already takes 13 arguments, the most a Soroban constructor call carries. The configuration is therefore set by `init_bridge`, which only the admin can call, and only once. Bridge functions refuse with `NotInitialized` until then, and nothing can change the configuration afterwards.
 
 ### B14. Liquidity

@@ -130,6 +130,8 @@ and the API.
 | `admin_transfer_proposed` | `admin_transfer_proposed` (`soroban-utils/src/utils.rs`) | `AdminTransferProposed` | `admin`, `pending_admin` | admin |
 | `admin_transfer_cancelled` | `admin_transfer_cancelled` | `AdminTransferCancelled` | `admin`, `pending_admin` | admin |
 | `admin_transfer_accepted` | `admin_transfer_accepted` | `AdminTransferAccepted` | `old_admin`, `new_admin` | new admin |
+| `root_poster_updated` | — | `RootPosterUpdated` | `old_root_poster`, `new_root_poster` | admin (Ethereum pool from the next deployment) |
+| `attester_updated` | — | `AttesterUpdated` | `old_attester`, `new_attester` | admin (Ethereum pool from the next deployment) |
 | `asp_membership_updated` | `asp_membership_updated` (`pool-core/src/events.rs`) | — | `old_tree`, `new_tree` | admin (Stellar only) |
 | `asp_non_membership_updated` | `asp_non_membership_updated` | — | `old_tree`, `new_tree` | admin (Stellar only) |
 

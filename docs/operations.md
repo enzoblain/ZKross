@@ -41,6 +41,26 @@ All settings are environment variables, listed in `.env.example`.
   by the holder of the Global View Key (`ZKROSS_GVK_PRIV`): flags every
   refunded message whose claim nullifier was spent on the other chain, and
   exits 1 if there is one.
+- **Rotating an operator key on Sepolia.** From the next Ethereum deployment
+  (the pool live now has both keys immutable), the pool admin can replace
+  the root poster with `updateRootPoster(address)` and the attester with
+  `updateAttester(address)`; both refuse the zero address and emit an event
+  the indexer stores (`root_poster_updated`, `attester_updated`).
+  - *Root poster*: call `updateRootPoster` with the new key's address, put
+    the key in `SEPOLIA_POSTER_KEY` and restart the service. Roots already
+    posted stay known. The Stellar side posts with its own identity and is
+    not affected.
+  - *Attester*: do **not** rotate it on Sepolia alone. The refund attester
+    signs for both chains with the one `ZKROSS_ATTESTER_KEY`, and the
+    Stellar pool's attester is fixed by `init_bridge`: putting a new key in
+    `ZKROSS_ATTESTER_KEY` would make every Stellar `refund` and `finalize`
+    fail, so Stellar bridge outs past their deadline could not be refunded.
+    Until the service has a separate Sepolia signing key, a leaked attester
+    key is replaced on both chains together, with a Stellar redeploy whose
+    `init_bridge` names the new attester, then `updateAttester` on Sepolia
+    and the new key in `ZKROSS_ATTESTER_KEY` and `ZKROSS_ATTESTER_ADDRESS`.
+    Attestations by the old key stop settling Sepolia messages as soon as
+    `updateAttester` runs.
 - **Indexer** (`npm run indexer`): see [`indexer.md`](indexer.md).
 
 ## Health routes

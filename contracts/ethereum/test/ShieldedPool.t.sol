@@ -18,10 +18,6 @@ contract ShieldedPoolHarness is ShieldedPool {
     function calculatePublicAmount(int256 a) external pure returns (uint256) {
         return _calculatePublicAmount(a);
     }
-
-    function toI128NonNeg(int256 v) external pure returns (uint256) {
-        return _toI128NonNeg(v);
-    }
 }
 
 /// Port of SPP's `contracts/pool-gvk/src/test.rs` (pinned SPP commit in
@@ -385,6 +381,22 @@ contract ShieldedPoolTest is PoolTestBase {
         pool.cancelAdminTransfer();
     }
 
+    /// A zero proposal would only make `cancelAdminTransfer` revert later.
+    function test_updateAdminRefusesTheZeroAddress() public {
+        ShieldedPool pool = _openPool();
+        vm.prank(admin);
+        vm.expectRevert(ShieldedPool.ZeroAddress.selector);
+        pool.updateAdmin(address(0));
+        assertEq(pool.getPendingAdmin(), address(0));
+    }
+
+    function test_constructorRefusesAZeroAdmin() public {
+        vm.expectRevert(ShieldedPool.ZeroAddress.selector);
+        new ShieldedPool(
+            address(0), address(token), address(verifier), 100, 3, KDF_DOMAIN, _pt(1, 2), VIEW_ONLY, _bridgeConfig()
+        );
+    }
+
     function test_updateAdminRequiresAdmin() public {
         ShieldedPool pool = _openPool();
         vm.expectRevert(ShieldedPool.NotAuthorized.selector);
@@ -437,7 +449,7 @@ contract ShieldedPoolTest is PoolTestBase {
 
     function test_calculatePublicAmountAcceptsValuesInsideTheBound() public {
         ShieldedPoolHarness h = new ShieldedPoolHarness(admin, address(token), address(verifier), _bridgeConfig());
-        int256 largest = (int256(1) << 248) - 1;
+        int256 largest = int256(type(int128).max);
         assertEq(h.calculatePublicAmount(largest), uint256(largest));
         assertEq(h.calculatePublicAmount(-largest), R - uint256(largest));
         assertEq(h.calculatePublicAmount(0), 0);
@@ -446,20 +458,18 @@ contract ShieldedPoolTest is PoolTestBase {
 
     function test_calculatePublicAmountRefusesTheBoundInEitherSign() public {
         ShieldedPoolHarness h = new ShieldedPoolHarness(admin, address(token), address(verifier), _bridgeConfig());
-        int256[4] memory bad = [int256(1) << 248, -(int256(1) << 248), type(int256).max, type(int256).min];
+        int256[6] memory bad = [
+            int256(type(int128).max) + 1,
+            -int256(type(int128).max) - 1,
+            int256(1) << 248,
+            -(int256(1) << 248),
+            type(int256).max,
+            type(int256).min
+        ];
         for (uint256 i = 0; i < bad.length; i++) {
             vm.expectRevert(ShieldedPool.WrongExtAmount.selector);
             h.calculatePublicAmount(bad[i]);
         }
-    }
-
-    function test_toI128NonNegRefusesNegativeAndOversizedValues() public {
-        ShieldedPoolHarness h = new ShieldedPoolHarness(admin, address(token), address(verifier), _bridgeConfig());
-        vm.expectRevert(ShieldedPool.WrongExtAmount.selector);
-        h.toI128NonNeg(-1);
-        vm.expectRevert(ShieldedPool.WrongExtAmount.selector);
-        h.toI128NonNeg(int256(type(int128).max) + 1);
-        assertEq(h.toI128NonNeg(type(int128).max), uint256(uint128(type(int128).max)));
     }
 
     // ========== Transact: refusals before the verifier ==========
@@ -495,18 +505,18 @@ contract ShieldedPoolTest is PoolTestBase {
         _expectTransactRevert(pool, p, e, ShieldedPool.WrongExtAmount.selector);
     }
 
-    function test_transactBoundsWithdrawalsBelowTwoToThe248() public {
+    function test_transactBoundsWithdrawalsToI128() public {
         ShieldedPool pool = _openPool();
-        // -2^248: refused by the public amount bound.
+        // -2^248: refused by the i128 bound.
         (ShieldedPool.Proof memory p, ShieldedPool.ExtData memory e) = _mkMovingProof(pool, -(int256(1) << 127), 0xA2);
         e.extAmount = -(int256(1) << 248);
         p.extDataHash = pool.hashExtData(e);
         p.publicAmount = R - (uint256(1) << 248);
         _expectTransactRevert(pool, p, e, ShieldedPool.WrongExtAmount.selector);
-        // -2^127 (i128::MIN): passes the field bound, refused by the i128 bound.
+        // -2^127 (i128::MIN): refused, as SPP refuses `-i128::MIN`.
         (p, e) = _mkMovingProof(pool, -(int256(1) << 127), 0xA2);
         _expectTransactRevert(pool, p, e, ShieldedPool.WrongExtAmount.selector);
-        // -(2^127 - 1): passes both bounds and reaches the verifier.
+        // -(2^127 - 1): inside the bound, reaches the verifier.
         (p, e) = _mkMovingProof(pool, -int256(type(int128).max), 0xA2);
         _expectTransactRevert(pool, p, e, ShieldedPool.InvalidProof.selector);
     }
@@ -684,6 +694,29 @@ contract ShieldedPoolTest is PoolTestBase {
         assertTrue(pool.isSpent(0xE3));
     }
 
+    /// The pool's events come before the token call, for deposits and
+    /// withdrawals alike, so no token callback runs before they are logged.
+    function test_transactEmitsItsEventsBeforeTheTokenCall() public {
+        ShieldedPool pool = _openPool();
+        address sender = makeAddr("sender");
+        _fund(sender, 1000, pool);
+        int256[2] memory amounts = [int256(50), -20];
+        for (uint256 i = 0; i < 2; i++) {
+            (ShieldedPool.Proof memory p, ShieldedPool.ExtData memory e) = _mkMovingProof(pool, amounts[i], 0xF0 + i);
+            _accept(p, _pt(1, 2));
+            vm.recordLogs();
+            vm.prank(sender);
+            pool.transact(p, e);
+            Vm.Log[] memory logs = vm.getRecordedLogs();
+            assertEq(logs.length, 4);
+            assertEq(logs[0].topics[0], ShieldedPool.NewNullifier.selector);
+            assertEq(logs[1].topics[0], ShieldedPool.NewCommitment.selector);
+            assertEq(logs[2].topics[0], ShieldedPool.NewCommitment.selector);
+            assertEq(logs[3].emitter, address(token));
+            assertEq(logs[3].topics[0], keccak256("Transfer(address,address,uint256)"));
+        }
+    }
+
     function test_transactAcceptsNegativeExtAmountWithdrawal() public {
         ShieldedPool pool = _openPool();
         address sender = makeAddr("sender");
@@ -756,7 +789,7 @@ contract ShieldedPoolTest is PoolTestBase {
     }
 
     /// A 2^200 cap and a matching public amount pass 2^127, so only the i128
-    /// conversion refuses it.
+    /// range check refuses it.
     function test_transactRejectsADepositPastI128UnderALargerCap() public {
         ShieldedPool pool = _deploy(uint256(1) << 200, 3, _pt(1, 2), VIEW_ONLY);
         (ShieldedPool.Proof memory p, ShieldedPool.ExtData memory e) = _mkMovingProof(pool, int256(1) << 127, 0xD3);

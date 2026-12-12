@@ -724,19 +724,6 @@ export const shieldedPoolAbi = [
   },
   {
     "type": "function",
-    "name": "gvkMode",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint32",
-        "internalType": "uint32"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "hashBridgeInExtData",
     "inputs": [
       {
@@ -1249,6 +1236,32 @@ export const shieldedPoolAbi = [
   },
   {
     "type": "function",
+    "name": "updateAttester",
+    "inputs": [
+      {
+        "name": "newAttester",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "updateRootPoster",
+    "inputs": [
+      {
+        "name": "newRootPoster",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "verifier",
     "inputs": [],
     "outputs": [
@@ -1310,6 +1323,25 @@ export const shieldedPoolAbi = [
       },
       {
         "name": "pendingAdmin",
+        "type": "address",
+        "indexed": false,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "AttesterUpdated",
+    "inputs": [
+      {
+        "name": "oldAttester",
+        "type": "address",
+        "indexed": false,
+        "internalType": "address"
+      },
+      {
+        "name": "newAttester",
         "type": "address",
         "indexed": false,
         "internalType": "address"
@@ -1680,6 +1712,25 @@ export const shieldedPoolAbi = [
     "anonymous": false
   },
   {
+    "type": "event",
+    "name": "RootPosterUpdated",
+    "inputs": [
+      {
+        "name": "oldRootPoster",
+        "type": "address",
+        "indexed": false,
+        "internalType": "address"
+      },
+      {
+        "name": "newRootPoster",
+        "type": "address",
+        "indexed": false,
+        "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
     "type": "error",
     "name": "AlreadyClaimed",
     "inputs": []
@@ -1707,6 +1758,11 @@ export const shieldedPoolAbi = [
   {
     "type": "error",
     "name": "DepositsPaused",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "DuplicateNullifier",
     "inputs": []
   },
   {
@@ -1816,7 +1872,17 @@ export const shieldedPoolAbi = [
   },
   {
     "type": "error",
+    "name": "ZeroAddress",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "ZeroHashLevelOutOfRange",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "ZeroRoot",
     "inputs": []
   }
 ] as const

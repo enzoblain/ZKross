@@ -17,4 +17,6 @@ export const poolEventsAbi = parseAbi([
   'event BridgeFinalized(uint256 indexed bridgeMessage)',
   'event BridgeRefunded(uint256 indexed bridgeMessage, uint256 refundCommitment, uint32 index)',
   'event LiquidityAdded(address indexed from, uint256 amount)',
+  'event RootPosterUpdated(address oldRootPoster, address newRootPoster)',
+  'event AttesterUpdated(address oldAttester, address newAttester)',
 ])
