@@ -1,7 +1,7 @@
 // The indexer client (services/indexer, docs/indexer.md): the pools' history
 // read from one persistent store instead of public RPC, which forgets Stellar
 // events after about 7 days. Shared by every reader of that history (recovery
-// today, the Admin view next). Every function throws `IndexerUnavailable` when
+// and the Admin view). Every function throws `IndexerUnavailable` when
 // the indexer cannot be trusted right now (no URL, no answer, an error, not
 // verified, or too far behind); callers then read RPC alone, as before.
 import { indexerUrl } from './config'

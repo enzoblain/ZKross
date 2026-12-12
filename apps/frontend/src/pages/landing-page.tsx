@@ -95,7 +95,7 @@ function BridgeVisual() {
     <div
       className="relative mx-auto aspect-square w-full max-w-[540px]"
       role="img"
-      aria-label="Ethereum and Stellar connected through the Zkross testnet privacy layer"
+      aria-label="Ethereum and Stellar connected through the ZKross testnet privacy layer"
     >
       <div className="absolute inset-[8%] rounded-full border border-border" />
       <div className="absolute inset-[20%] rounded-full border border-border/70" />
@@ -185,7 +185,7 @@ function LandingPage({ onNavigate }: LandingPageProps) {
               <h2 className="mt-4 text-balance text-3xl font-medium tracking-[-0.045em] sm:text-5xl">Three decisions. One clear route.</h2>
             </div>
             <p className="max-w-2xl text-sm leading-6 text-muted lg:justify-self-end">
-              Zkross keeps the boundary legible: the chains record deposits and payouts, while
+              ZKross keeps the boundary legible: the chains record deposits and payouts, while
               Groth16 proofs authorize each private-pool transition without publishing the secret note.
             </p>
           </div>
@@ -275,7 +275,7 @@ function LandingPage({ onNavigate }: LandingPageProps) {
           <div className="mt-8 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
             <p className="max-w-2xl text-xs leading-5 text-muted">
               Timing, matching amounts, and reused addresses can still create correlations. Larger anonymity sets,
-              batching, temporary destinations, and relayers are later hardening layers—not current guarantees.
+              batching, and temporary destinations are later hardening layers—not current guarantees.
             </p>
             <Button variant="secondary" onClick={() => onNavigate('privacy')}>
               Explore the privacy model

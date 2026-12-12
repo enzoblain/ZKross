@@ -3,25 +3,26 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 
 import { NetworkMark } from '../components/network-logo'
 import { Button } from '../components/ui/button'
+import { useIdentity } from '../components/use-identity'
 import { WalletConnectDialog } from '../components/wallet-connect-dialog'
 import { useWallets } from '../components/wallet-context'
 import { formatNote, parseUnits } from '../lib/amounts'
 import { createMovement, runMovement } from '../lib/balance-flow'
 import { mergeSteps, settleWatched } from '../lib/bridge-flow'
 import { explorer, isDeployed, protocol } from '../lib/config'
-import { chooseIdentity, identity, type Identity } from '../lib/keys'
+import type { Identity } from '../lib/keys'
 import { networkMeta, validAddress, type NetworkId } from '../lib/networks'
 import { recoverFromChain } from '../lib/recovery'
 import { pools } from '../lib/pools'
 import * as store from '../lib/store'
 import type { Movement } from '../lib/store'
-import { cn } from '../lib/utils'
-import { truncateAddress } from '../lib/wallet-adapters'
+import { cn, truncateAddress } from '../lib/utils'
 
 type Kind = Movement['kind']
 
 const NETWORKS: NetworkId[] = ['ethereum', 'stellar']
 
+/** One chain's private balance, with its deposit and withdrawal form and recent movements. */
 function BalanceCard({
   network,
   id,
@@ -205,25 +206,10 @@ function BalanceCard({
 
 function BalancePage() {
   const { wallets } = useWallets()
-  const [id, setId] = useState<Identity | null>(() => identity())
+  const { id, choose: makeIdentity, identityError, setIdentityError } = useIdentity()
   const [walletDialogNetwork, setWalletDialogNetwork] = useState<NetworkId | null>(null)
-  const [identityError, setIdentityError] = useState('')
   const [recovering, setRecovering] = useState('')
   const [recovered, setRecovered] = useState('')
-
-  const makeIdentity = async (network: NetworkId) => {
-    const wallet = wallets[network]
-    if (!wallet) return null
-    setIdentityError('')
-    try {
-      const chosen = await chooseIdentity({ network, address: wallet.address })
-      setId(chosen)
-      return chosen
-    } catch (error) {
-      setIdentityError(error instanceof Error ? error.message : String(error))
-      return null
-    }
-  }
 
   // Rebuilds the balance from the chain: the notes are published encrypted to
   // the identity's key, so a new browser only needs that wallet's signature.
