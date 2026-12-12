@@ -10,28 +10,32 @@
 //! `bridge_in` circuits, made with the committed proving keys by
 //! `scripts/security/soroban-proof-fixtures.mjs`, against SPP's pairing check
 //! with the committed verification keys.
+// Test arithmetic is on small constants and ledger times; an overflow would
+// fail the test, not hide a bug.
+#![allow(clippy::arithmetic_side_effects)]
 extern crate alloc;
 extern crate std;
 
 use crate::{
-    BridgeInExtData, BridgeInProof, BridgeKey, BridgeOutProof, Error, ExtData, PoolGvkContract, PoolGvkContractClient,
-    Proof,
+    BridgeInExtData, BridgeInProof, BridgeKey, BridgeOutProof, Error, ExtData, PoolGvkContract,
+    PoolGvkContractClient, Proof,
     gvk::{BabyJubJubPoint, GvkCiphertext, TRACEABLE},
     merkle_with_history::TreeState,
     pool_gvk::DataKey,
     test::{
-        ASP_MEMBERSHIP_LEVELS, KDF_DOMAIN, TestVerifier, TestVerifierClient, deploy_same_code, mk_mock_groth16_proof,
-        setup_test_contracts, test_env, wasm_hash,
+        ASP_MEMBERSHIP_LEVELS, KDF_DOMAIN, TestVerifier, TestVerifierClient, deploy_same_code,
+        mk_mock_groth16_proof, setup_test_contracts, test_env, wasm_hash,
     },
     test_bridge::{
-        Ctx, NOW, SEPOLIA, STELLAR_TESTNET, StrictVerifier, StrictVerifierClient, TESTNET_PASSPHRASE, accept_in,
-        accept_out, attester_key, bytes_u256, config, ctx, cts, deploy_pool, do_out, err, f, field_major, hex32, hour,
-        in_ext, mk_in, mk_out, out_ext, post, remote_root, sign, to_settle_time,
+        Ctx, NOW, SEPOLIA, STELLAR_TESTNET, StrictVerifier, StrictVerifierClient,
+        TESTNET_PASSPHRASE, accept_in, accept_out, attester_key, bytes_u256, config, cts, ctx,
+        deploy_pool, do_out, err, f, field_major, hex32, hour, in_ext, mk_in, mk_out, out_ext,
+        post, remote_root, sign, to_settle_time,
     },
 };
+use ark_bn254::{Fq, Fq2, G1Affine as ArkG1, G2Affine as ArkG2};
 use asp_membership::ASPMembershipClient;
 use asp_non_membership::ASPNonMembershipClient;
-use ark_bn254::{Fq, Fq2, G1Affine as ArkG1, G2Affine as ArkG2};
 use contract_types::{Groth16Proof, VerificationKeyBytes};
 use core::str::FromStr;
 use soroban_sdk::{
@@ -78,7 +82,11 @@ fn mk_tx(c: &Ctx, n0: u32, n1: u32, ext_amount: i128, recipient: &Address) -> (P
         encrypted_output1: Bytes::new(env),
     };
     let abs = U256::from_u128(env, ext_amount.unsigned_abs());
-    let public_amount = if ext_amount < 0 { bn256_modulus(env).sub(&abs) } else { abs };
+    let public_amount = if ext_amount < 0 {
+        bn256_modulus(env).sub(&abs)
+    } else {
+        abs
+    };
     let proof = Proof {
         proof: mk_mock_groth16_proof(env),
         root: c.pool.get_root(),
@@ -103,7 +111,14 @@ fn accept_tx(c: &Ctx, proof: &Proof) {
     all.append(&proof.output_gvk_ciphertexts);
     field_major(env, &mut inputs, &all);
     let eh = bytes_u256(env, &proof.ext_data_hash);
-    for x in [U256::from_u32(env, 1), U256::from_u32(env, 2), eh.clone(), proof.root.clone(), proof.public_amount.clone(), eh] {
+    for x in [
+        U256::from_u32(env, 1),
+        U256::from_u32(env, 2),
+        eh.clone(),
+        proof.root.clone(),
+        proof.public_amount.clone(),
+        eh,
+    ] {
         inputs.push_back(f(env, &x));
     }
     for n in proof.input_nullifiers.iter() {
@@ -130,12 +145,18 @@ const LEDGERS_PER_HOUR: u32 = 720;
 const NETWORK_MIN_PERSISTENT_TTL: u32 = 2_073_600;
 
 fn live_until(c: &Ctx, key: &BridgeKey) -> u32 {
-    c.env.as_contract(&c.pool.address, || c.env.ledger().sequence() + c.env.storage().persistent().get_ttl(key))
+    c.env.as_contract(&c.pool.address, || {
+        c.env.ledger().sequence() + c.env.storage().persistent().get_ttl(key)
+    })
 }
 
 fn nullifier_live_until(c: &Ctx, v: &U256) -> u32 {
     c.env.as_contract(&c.pool.address, || {
-        c.env.ledger().sequence() + c.env.storage().persistent().get_ttl(&DataKey::Nullifier(v.clone()))
+        c.env.ledger().sequence()
+            + c.env
+                .storage()
+                .persistent()
+                .get_ttl(&DataKey::Nullifier(v.clone()))
     })
 }
 
@@ -148,7 +169,10 @@ fn adv_nullifier_spent_by_transact_blocks_bridge_out() {
     for (n0, n1) in [(0x51, 0x60), (0x61, 0x52)] {
         let (p, ext) = mk_out(&c, n0, n1, &n(&c, n0 + n1));
         accept_out(&c, &p);
-        assert_eq!(err(c.pool.try_bridge_out(&p, &ext, &Address::generate(&c.env))), Error::AlreadySpentNullifier);
+        assert_eq!(
+            err(c.pool.try_bridge_out(&p, &ext, &Address::generate(&c.env))),
+            Error::AlreadySpentNullifier
+        );
     }
 }
 
@@ -159,7 +183,10 @@ fn adv_nullifier_spent_by_bridge_out_blocks_transact() {
     for (n0, n1) in [(0x61, 0x70), (0x71, 0x62)] {
         let (p, ext) = mk_tx(&c, n0, n1, 0, &Address::generate(&c.env));
         accept_tx(&c, &p);
-        assert_eq!(err(c.pool.try_transact(&p, &ext, &Address::generate(&c.env))), Error::AlreadySpentNullifier);
+        assert_eq!(
+            err(c.pool.try_transact(&p, &ext, &Address::generate(&c.env))),
+            Error::AlreadySpentNullifier
+        );
     }
 }
 
@@ -177,10 +204,16 @@ fn adv_bridge_out_leaves_equal_nullifiers_to_the_circuit() {
     assert!(c.pool.is_spent(&n(&c, 0x91)));
     let (p, ext) = mk_out(&c, 0x91, 0x92, &n(&c, 0xC2));
     accept_out(&c, &p);
-    assert_eq!(err(c.pool.try_bridge_out(&p, &ext, &Address::generate(&c.env))), Error::AlreadySpentNullifier);
+    assert_eq!(
+        err(c.pool.try_bridge_out(&p, &ext, &Address::generate(&c.env))),
+        Error::AlreadySpentNullifier
+    );
     let (p, ext) = mk_tx(&c, 0x93, 0x91, 0, &Address::generate(&c.env));
     accept_tx(&c, &p);
-    assert_eq!(err(c.pool.try_transact(&p, &ext, &Address::generate(&c.env))), Error::AlreadySpentNullifier);
+    assert_eq!(
+        err(c.pool.try_transact(&p, &ext, &Address::generate(&c.env))),
+        Error::AlreadySpentNullifier
+    );
 }
 
 // ========== P-2 Double claim ==========
@@ -200,14 +233,20 @@ fn adv_second_claim_with_new_outputs_is_refused() {
     // same C could change.
     let other_root = U256::from_u32(env, 0xBBBB);
     post(&c, &other_root);
-    let ext2 = crate::BridgeInExtData { encrypted_output0: Bytes::from_slice(env, &[0xe0]), encrypted_output1: Bytes::from_slice(env, &[0xe1]) };
+    let ext2 = crate::BridgeInExtData {
+        encrypted_output0: Bytes::from_slice(env, &[0xe0]),
+        encrypted_output1: Bytes::from_slice(env, &[0xe1]),
+    };
     let (mut q, _) = mk_in(&c, 0xCA, &other_root);
     q.output_commitment0 = U256::from_u32(env, 0x41);
     q.output_commitment1 = U256::from_u32(env, 0x42);
     q.deadline_bucket = hour(env) + 30;
     q.ext_data_hash = c.pool.hash_bridge_in_ext_data(&ext2);
     accept_in(&c, &q);
-    assert_eq!(err(c.pool.try_bridge_in(&q, &ext2, &Address::generate(env))), Error::AlreadyClaimed);
+    assert_eq!(
+        err(c.pool.try_bridge_in(&q, &ext2, &Address::generate(env))),
+        Error::AlreadyClaimed
+    );
     assert_eq!(c.pool.get_root(), root, "no note inserted");
 }
 
@@ -222,14 +261,20 @@ fn adv_bridge_out_rejects_an_evicted_root() {
     for i in 0..89u32 {
         do_tx(&c, 1000 + 2 * i, 1001 + 2 * i);
     }
-    assert!(c.pool.is_known_root(&old), "still in the history after 89 insertions");
+    assert!(
+        c.pool.is_known_root(&old),
+        "still in the history after 89 insertions"
+    );
     do_tx(&c, 98, 99);
     assert!(!c.pool.is_known_root(&old), "evicted by the 90th");
 
     let (mut p, ext) = mk_out(&c, 0xA1, 0xA2, &n(&c, 0xC1));
     p.root = old;
     accept_out(&c, &p);
-    assert_eq!(err(c.pool.try_bridge_out(&p, &ext, &Address::generate(&c.env))), Error::UnknownRoot);
+    assert_eq!(
+        err(c.pool.try_bridge_out(&p, &ext, &Address::generate(&c.env))),
+        Error::UnknownRoot
+    );
     do_out(&c, 0xA1, 0xA2, &n(&c, 0xC1));
 }
 
@@ -240,7 +285,10 @@ fn adv_bridge_in_refuses_a_local_outbox_root() {
     let outbox = c.pool.get_outbox_root();
     let (p, ext) = mk_in(&c, 0xCA, &outbox);
     accept_in(&c, &p);
-    assert_eq!(err(c.pool.try_bridge_in(&p, &ext, &Address::generate(&c.env))), Error::UnknownRemoteRoot);
+    assert_eq!(
+        err(c.pool.try_bridge_in(&p, &ext, &Address::generate(&c.env))),
+        Error::UnknownRemoteRoot
+    );
 }
 
 #[test]
@@ -251,7 +299,10 @@ fn adv_bridge_in_refuses_a_local_note_root() {
     assert!(c.pool.is_known_root(&note_root));
     let (p, ext) = mk_in(&c, 0xCA, &note_root);
     accept_in(&c, &p);
-    assert_eq!(err(c.pool.try_bridge_in(&p, &ext, &Address::generate(&c.env))), Error::UnknownRemoteRoot);
+    assert_eq!(
+        err(c.pool.try_bridge_in(&p, &ext, &Address::generate(&c.env))),
+        Error::UnknownRemoteRoot
+    );
 }
 
 #[test]
@@ -262,7 +313,10 @@ fn adv_bridge_out_refuses_a_posted_remote_root() {
     let (mut p, ext) = mk_out(&c, 1, 2, &n(&c, 0xC1));
     p.root = posted;
     accept_out(&c, &p);
-    assert_eq!(err(c.pool.try_bridge_out(&p, &ext, &Address::generate(&c.env))), Error::UnknownRoot);
+    assert_eq!(
+        err(c.pool.try_bridge_out(&p, &ext, &Address::generate(&c.env))),
+        Error::UnknownRoot
+    );
 }
 
 // ========== P-4 Timing boundaries ==========
@@ -301,7 +355,9 @@ fn adv_settle_one_second_before_the_grace_is_refused() {
     let c = ctx();
     let msg = n(&c, 0xC1);
     let p = do_out(&c, 1, 2, &msg);
-    c.env.ledger().set_timestamp(p.deadline_bucket * 3600 + 3599);
+    c.env
+        .ledger()
+        .set_timestamp(p.deadline_bucket * 3600 + 3599);
     let refund = sign(&c, &c.attester, &c.pool, &msg, 1);
     let fin = sign(&c, &c.attester, &c.pool, &msg, 2);
     assert_eq!(err(c.pool.try_refund(&msg, &refund)), Error::TooEarly);
@@ -316,7 +372,9 @@ fn adv_settle_at_the_grace_succeeds() {
     let b = n(&c, 0xC2);
     let p = do_out(&c, 1, 2, &a);
     do_out(&c, 3, 4, &b);
-    c.env.ledger().set_timestamp(p.deadline_bucket * 3600 + 3600);
+    c.env
+        .ledger()
+        .set_timestamp(p.deadline_bucket * 3600 + 3600);
     c.pool.finalize(&a, &sign(&c, &c.attester, &c.pool, &a, 2));
     c.pool.refund(&b, &sign(&c, &c.attester, &c.pool, &b, 1));
     assert_eq!(c.pool.get_pending_message(&a).expect("pending").status, 2);
@@ -333,11 +391,19 @@ fn adv_refund_weeks_after_the_deadline_still_works() {
     let p = do_out(&c, 1, 2, &msg);
     let pending_until = live_until(&c, &BridgeKey::Pending(msg.clone()));
     let weeks = 3 * 7 * 24;
-    c.env.ledger().set_timestamp(p.deadline_bucket * 3600 + weeks * 3600);
-    c.env.ledger().set_sequence_number(c.env.ledger().sequence() + u32::try_from(weeks).expect("small") * LEDGERS_PER_HOUR);
-    assert!(c.env.ledger().sequence() > pending_until, "the pending entry is past its TTL");
+    c.env
+        .ledger()
+        .set_timestamp(p.deadline_bucket * 3600 + weeks * 3600);
+    c.env.ledger().set_sequence_number(
+        c.env.ledger().sequence() + u32::try_from(weeks).expect("small") * LEDGERS_PER_HOUR,
+    );
+    assert!(
+        c.env.ledger().sequence() > pending_until,
+        "the pending entry is past its TTL"
+    );
     let before = c.pool.get_root();
-    c.pool.refund(&msg, &sign(&c, &c.attester, &c.pool, &msg, 1));
+    c.pool
+        .refund(&msg, &sign(&c, &c.attester, &c.pool, &msg, 1));
     assert_eq!(c.pool.get_pending_message(&msg).expect("pending").status, 3);
     assert_ne!(c.pool.get_root(), before, "the refund note is inserted");
 }
@@ -350,10 +416,21 @@ fn adv_refund_then_finalize_is_refused() {
     let msg = n(&c, 0xC1);
     let p = do_out(&c, 1, 2, &msg);
     to_settle_time(&c, p.deadline_bucket);
-    c.pool.refund(&msg, &sign(&c, &c.attester, &c.pool, &msg, 1));
+    c.pool
+        .refund(&msg, &sign(&c, &c.attester, &c.pool, &msg, 1));
     let root = c.pool.get_root();
-    assert_eq!(err(c.pool.try_finalize(&msg, &sign(&c, &c.attester, &c.pool, &msg, 2))), Error::NotPending);
-    assert_eq!(err(c.pool.try_refund(&msg, &sign(&c, &c.attester, &c.pool, &msg, 1))), Error::NotPending);
+    assert_eq!(
+        err(c
+            .pool
+            .try_finalize(&msg, &sign(&c, &c.attester, &c.pool, &msg, 2))),
+        Error::NotPending
+    );
+    assert_eq!(
+        err(c
+            .pool
+            .try_refund(&msg, &sign(&c, &c.attester, &c.pool, &msg, 1))),
+        Error::NotPending
+    );
     assert_eq!(c.pool.get_pending_message(&msg).expect("pending").status, 3);
     assert_eq!(c.pool.get_root(), root, "no second refund note");
 }
@@ -364,9 +441,15 @@ fn adv_finalize_then_refund_is_refused() {
     let msg = n(&c, 0xC1);
     let p = do_out(&c, 1, 2, &msg);
     to_settle_time(&c, p.deadline_bucket);
-    c.pool.finalize(&msg, &sign(&c, &c.attester, &c.pool, &msg, 2));
+    c.pool
+        .finalize(&msg, &sign(&c, &c.attester, &c.pool, &msg, 2));
     let root = c.pool.get_root();
-    assert_eq!(err(c.pool.try_refund(&msg, &sign(&c, &c.attester, &c.pool, &msg, 1))), Error::NotPending);
+    assert_eq!(
+        err(c
+            .pool
+            .try_refund(&msg, &sign(&c, &c.attester, &c.pool, &msg, 1))),
+        Error::NotPending
+    );
     assert_eq!(c.pool.get_pending_message(&msg).expect("pending").status, 2);
     assert_eq!(c.pool.get_root(), root, "no refund note");
 }
@@ -385,11 +468,17 @@ fn adv_attestation_replayed_on_a_second_pool_is_refused() {
     to_settle_time(&a, p.deadline_bucket);
     for status in [1u32, 2] {
         let on_a = sign(&a, &a.attester, &a.pool, &msg, status);
-        let r = if status == 1 { b.pool.try_refund(&msg, &on_a) } else { b.pool.try_finalize(&msg, &on_a) };
+        let r = if status == 1 {
+            b.pool.try_refund(&msg, &on_a)
+        } else {
+            b.pool.try_finalize(&msg, &on_a)
+        };
         assert_eq!(err(r), Error::InvalidAttestation);
     }
-    a.pool.refund(&msg, &sign(&a, &a.attester, &a.pool, &msg, 1));
-    b.pool.finalize(&msg, &sign(&b, &b.attester, &b.pool, &msg, 2));
+    a.pool
+        .refund(&msg, &sign(&a, &a.attester, &a.pool, &msg, 1));
+    b.pool
+        .finalize(&msg, &sign(&b, &b.attester, &b.pool, &msg, 2));
 }
 
 // ========== P-7 Field-size inputs ==========
@@ -416,7 +505,8 @@ fn adv_bridge_out_refuses_r_in_every_field() {
                 4 => p.refund_commitment = bad(&p.refund_commitment),
                 5 | 6 => {
                     let k = i - 5;
-                    p.input_nullifiers.set(k, bad(&p.input_nullifiers.get(k).expect("2")));
+                    p.input_nullifiers
+                        .set(k, bad(&p.input_nullifiers.get(k).expect("2")));
                 }
                 _ => {
                     let (k, field) = ((i - 7) / 5, (i - 7) % 5);
@@ -431,8 +521,16 @@ fn adv_bridge_out_refuses_r_in_every_field() {
                     p.ciphertexts.set(k, ct);
                 }
             }
-            let expected = if i == 0 { Error::UnknownRoot } else { Error::NonCanonicalPublicInput };
-            assert_eq!(err(c.pool.try_bridge_out(&p, &ext, &Address::generate(env))), expected, "field {i}, alias {alias}");
+            let expected = if i == 0 {
+                Error::UnknownRoot
+            } else {
+                Error::NonCanonicalPublicInput
+            };
+            assert_eq!(
+                err(c.pool.try_bridge_out(&p, &ext, &Address::generate(env))),
+                expected,
+                "field {i}, alias {alias}"
+            );
         }
     }
     assert!(!c.pool.is_spent(&n(&c, 1)) && !c.pool.is_spent(&n(&c, 2)));
@@ -444,8 +542,14 @@ fn adv_bridge_in_refuses_r_in_every_field() {
     let env = &c.env;
     let r = bn256_modulus(env);
     post(&c, &remote_root(env));
-    assert_eq!(err(c.pool.try_post_remote_root(&r)), Error::NonCanonicalPublicInput);
-    assert_eq!(err(c.pool.try_post_remote_root(&remote_root(env).add(&r))), Error::NonCanonicalPublicInput);
+    assert_eq!(
+        err(c.pool.try_post_remote_root(&r)),
+        Error::NonCanonicalPublicInput
+    );
+    assert_eq!(
+        err(c.pool.try_post_remote_root(&remote_root(env).add(&r))),
+        Error::NonCanonicalPublicInput
+    );
     // remote root, claim nullifier, 2 commitments, 2 ciphertexts x 5 fields.
     for i in 0..14u32 {
         for alias in [false, true] {
@@ -470,8 +574,16 @@ fn adv_bridge_in_refuses_r_in_every_field() {
                     p.ciphertexts.set(k, ct);
                 }
             }
-            let expected = if i == 0 { Error::UnknownRemoteRoot } else { Error::NonCanonicalPublicInput };
-            assert_eq!(err(c.pool.try_bridge_in(&p, &ext, &Address::generate(env))), expected, "field {i}, alias {alias}");
+            let expected = if i == 0 {
+                Error::UnknownRemoteRoot
+            } else {
+                Error::NonCanonicalPublicInput
+            };
+            assert_eq!(
+                err(c.pool.try_bridge_in(&p, &ext, &Address::generate(env))),
+                expected,
+                "field {i}, alias {alias}"
+            );
         }
     }
     // The claim, then the same claim nullifier plus r (a second claim of C).
@@ -482,7 +594,10 @@ fn adv_bridge_in_refuses_r_in_every_field() {
     q.claim_nullifier = q.claim_nullifier.add(&r);
     q.output_commitment0 = U256::from_u32(env, 0x51);
     accept_in(&c, &q);
-    assert_eq!(err(c.pool.try_bridge_in(&q, &ext, &Address::generate(env))), Error::NonCanonicalPublicInput);
+    assert_eq!(
+        err(c.pool.try_bridge_in(&q, &ext, &Address::generate(env))),
+        Error::NonCanonicalPublicInput
+    );
 }
 
 /// r - 1, the largest canonical value, passes every range check and reaches
@@ -533,7 +648,10 @@ fn adv_max_deadline_bucket_does_not_overflow() {
     let (mut p, ext) = mk_out(&c, 1, 2, &n(&c, 3));
     p.deadline_bucket = u64::MAX;
     accept_out(&c, &p);
-    assert_eq!(err(c.pool.try_bridge_out(&p, &ext, &Address::generate(env))), Error::InvalidDeadline);
+    assert_eq!(
+        err(c.pool.try_bridge_out(&p, &ext, &Address::generate(env))),
+        Error::InvalidDeadline
+    );
 
     post(&c, &remote_root(env));
     for (bucket, expected) in [
@@ -544,7 +662,11 @@ fn adv_max_deadline_bucket_does_not_overflow() {
     ] {
         let (mut q, ext) = mk_in(&c, 0xCA, &remote_root(env));
         q.deadline_bucket = bucket;
-        assert_eq!(err(c.pool.try_bridge_in(&q, &ext, &Address::generate(env))), expected, "bucket {bucket}");
+        assert_eq!(
+            err(c.pool.try_bridge_in(&q, &ext, &Address::generate(env))),
+            expected,
+            "bucket {bucket}"
+        );
     }
     // A registered proof with the largest representable deadline: the pool
     // passes the whole u64 to the verifier as one field element.
@@ -563,14 +685,21 @@ fn adv_bridge_out_requires_the_sender_auth() {
     let (p, ext) = mk_out(&c, 1, 2, &n(&c, 3));
     accept_out(&c, &p);
     c.env.mock_auths(&[]);
-    assert!(matches!(c.pool.try_bridge_out(&p, &ext, &sender), Err(Err(_))), "a host auth error, not a pool error");
+    assert!(
+        matches!(c.pool.try_bridge_out(&p, &ext, &sender), Err(Err(_))),
+        "a host auth error, not a pool error"
+    );
     assert!(!c.pool.is_spent(&n(&c, 1)));
 
     c.env.mock_all_auths();
     let (p, ext) = mk_out(&c, 1, 2, &n(&c, 3));
     c.pool.bridge_out(&p, &ext, &sender);
     let auths = c.env.auths();
-    assert_eq!(auths.len(), 1, "only the sender's authorization is asked for");
+    assert_eq!(
+        auths.len(),
+        1,
+        "only the sender's authorization is asked for"
+    );
     assert_eq!(auths[0].0, sender);
     match &auths[0].1.function {
         AuthorizedFunction::Contract((pool, name, _)) => {
@@ -589,14 +718,21 @@ fn adv_bridge_in_requires_the_sender_auth() {
     let (p, ext) = mk_in(&c, 0xCA, &remote_root(&c.env));
     accept_in(&c, &p);
     c.env.mock_auths(&[]);
-    assert!(matches!(c.pool.try_bridge_in(&p, &ext, &sender), Err(Err(_))), "a host auth error, not a pool error");
+    assert!(
+        matches!(c.pool.try_bridge_in(&p, &ext, &sender), Err(Err(_))),
+        "a host auth error, not a pool error"
+    );
     assert!(!c.pool.is_claimed(&n(&c, 0xCA)));
 
     c.env.mock_all_auths();
     let (p, ext) = mk_in(&c, 0xCA, &remote_root(&c.env));
     c.pool.bridge_in(&p, &ext, &sender);
     let auths = c.env.auths();
-    assert_eq!(auths.len(), 1, "only the sender's authorization is asked for");
+    assert_eq!(
+        auths.len(),
+        1,
+        "only the sender's authorization is asked for"
+    );
     assert_eq!(auths[0].0, sender);
     match &auths[0].1.function {
         AuthorizedFunction::Contract((pool, name, _)) => {
@@ -626,8 +762,15 @@ fn adv_settlement_needs_only_a_valid_attestation() {
     let d = n(&c, 0xC3);
     c.env.mock_all_auths();
     do_out(&c, 5, 6, &d);
-    c.env.ledger().set_timestamp(c.env.ledger().timestamp() + 48 * 3600 + 3600);
-    assert_eq!(err(c.pool.try_refund(&d, &sign(&c, &attester_key(9), &c.pool, &d, 1))), Error::InvalidAttestation);
+    c.env
+        .ledger()
+        .set_timestamp(c.env.ledger().timestamp() + 48 * 3600 + 3600);
+    assert_eq!(
+        err(c
+            .pool
+            .try_refund(&d, &sign(&c, &attester_key(9), &c.pool, &d, 1))),
+        Error::InvalidAttestation
+    );
 }
 
 /// The reviewed exported interface. Each name is checked to be exported (its
@@ -685,11 +828,17 @@ fn adv_interface_is_the_reviewed_list() {
         spec_xdr_hash_bridge_out_ext_data: "pure",
         spec_xdr_hash_bridge_in_ext_data: "pure",
     );
-    let mut reviewed: alloc::vec::Vec<&str> = list.iter().map(|(n, _)| n.trim_start_matches("spec_xdr_")).collect();
+    let mut reviewed: alloc::vec::Vec<&str> = list
+        .iter()
+        .map(|(n, _)| n.trim_start_matches("spec_xdr_"))
+        .collect();
     reviewed.sort_unstable();
 
     let mut exported = alloc::vec::Vec::new();
-    for src in [include_str!("pool_gvk.rs"), include_str!("pool_gvk/bridge.rs")] {
+    for src in [
+        include_str!("pool_gvk.rs"),
+        include_str!("pool_gvk/bridge.rs"),
+    ] {
         exported.extend(contractimpl_fns(src));
     }
     exported.sort_unstable();
@@ -704,21 +853,34 @@ fn adv_interface_is_the_reviewed_list() {
                 stack.push(path);
                 continue;
             }
-            let rel = path.strip_prefix(&src).expect("under src").to_string_lossy().into_owned();
+            let rel = path
+                .strip_prefix(&src)
+                .expect("under src")
+                .to_string_lossy()
+                .into_owned();
             if rel.starts_with("test") || !rel.ends_with(".rs") {
                 continue;
             }
             let text = std::fs::read_to_string(&path).expect("source");
             // Attribute lines only, not mentions in comments.
-            let any = text.lines().filter(|l| l.trim_start().starts_with("#[contractimpl")).count();
+            let any = text
+                .lines()
+                .filter(|l| l.trim_start().starts_with("#[contractimpl"))
+                .count();
             let plain = text.lines().filter(|l| *l == "#[contractimpl]").count();
             match rel.as_str() {
-                "pool_gvk.rs" | "pool_gvk/bridge.rs" => assert_eq!(any, plain, "{rel}: a #[contractimpl] form this test does not scan"),
+                "pool_gvk.rs" | "pool_gvk/bridge.rs" => assert_eq!(
+                    any, plain,
+                    "{rel}: a #[contractimpl] form this test does not scan"
+                ),
                 _ => assert_eq!(any, 0, "{rel} exports functions this test does not scan"),
             }
         }
     }
-    assert_eq!(exported, reviewed, "the exported interface changed: review the new function and add it here");
+    assert_eq!(
+        exported, reviewed,
+        "the exported interface changed: review the new function and add it here"
+    );
 }
 
 /// Names of the `pub fn`s directly inside each `#[contractimpl]` block.
@@ -745,7 +907,7 @@ fn contractimpl_fns(src: &str) -> alloc::vec::Vec<&str> {
         }
         for line in rest[open..end].lines() {
             if let Some(sig) = line.strip_prefix("    pub fn ") {
-                let name_end = sig.find(|ch: char| ch == '(' || ch == '<').expect("fn name");
+                let name_end = sig.find(['(', '<']).expect("fn name");
                 out.push(&sig[..name_end]);
             }
         }
@@ -759,7 +921,10 @@ fn contractimpl_fns(src: &str) -> alloc::vec::Vec<&str> {
 fn asp_trees(c: &Ctx) -> (Address, Address) {
     c.env.as_contract(&c.pool.address, || {
         let i = c.env.storage().instance();
-        (i.get(&DataKey::ASPMembership).expect("tree"), i.get(&DataKey::ASPNonMembership).expect("tree"))
+        (
+            i.get(&DataKey::ASPMembership).expect("tree"),
+            i.get(&DataKey::ASPNonMembership).expect("tree"),
+        )
     })
 }
 
@@ -781,11 +946,18 @@ fn adv_asp_tree_swap_changes_nothing_under_the_open_policy() {
     let new_m = deploy_same_code(env, &m, (c.admin.clone(), ASP_MEMBERSHIP_LEVELS));
     let new_nm = deploy_same_code(env, &nm, (c.admin.clone(),));
     // Non-empty trees, so their roots differ from the trees they replace.
-    let (old_m_root, old_nm_root) = (ASPMembershipClient::new(env, &m).get_root(), ASPNonMembershipClient::new(env, &nm).get_root());
+    let (old_m_root, old_nm_root) = (
+        ASPMembershipClient::new(env, &m).get_root(),
+        ASPNonMembershipClient::new(env, &nm).get_root(),
+    );
     ASPMembershipClient::new(env, &new_m).insert_leaf(&U256::from_u32(env, 0x1EAF));
-    ASPNonMembershipClient::new(env, &new_nm).insert_leaf(&U256::from_u32(env, 0x0BAD), &U256::from_u32(env, 1));
+    ASPNonMembershipClient::new(env, &new_nm)
+        .insert_leaf(&U256::from_u32(env, 0x0BAD), &U256::from_u32(env, 1));
     assert_ne!(ASPMembershipClient::new(env, &new_m).get_root(), old_m_root);
-    assert_ne!(ASPNonMembershipClient::new(env, &new_nm).get_root(), old_nm_root);
+    assert_ne!(
+        ASPNonMembershipClient::new(env, &new_nm).get_root(),
+        old_nm_root
+    );
     c.pool.update_asp_membership(&new_m);
     c.pool.update_asp_non_membership(&new_nm);
     assert_eq!(asp_trees(&c), (new_m, new_nm));
@@ -803,16 +975,32 @@ fn adv_asp_tree_swap_changes_nothing_under_the_open_policy() {
 fn adv_policy_flags_cannot_change_after_construction() {
     let c = ctx();
     let env = &c.env;
-    let stored = || -> u32 { env.as_contract(&c.pool.address, || env.storage().instance().get(&DataKey::PolicyFlags).expect("flags")) };
+    let stored = || -> u32 {
+        env.as_contract(&c.pool.address, || {
+            env.storage()
+                .instance()
+                .get(&DataKey::PolicyFlags)
+                .expect("flags")
+        })
+    };
     assert_eq!((c.pool.get_policy_flags(), stored()), (0, 0));
     let (m, nm) = asp_trees(&c);
-    c.pool.update_asp_membership(&deploy_same_code(env, &m, (c.admin.clone(), ASP_MEMBERSHIP_LEVELS)));
-    c.pool.update_asp_non_membership(&deploy_same_code(env, &nm, (c.admin.clone(),)));
+    c.pool.update_asp_membership(&deploy_same_code(
+        env,
+        &m,
+        (c.admin.clone(), ASP_MEMBERSHIP_LEVELS),
+    ));
+    c.pool
+        .update_asp_non_membership(&deploy_same_code(env, &nm, (c.admin.clone(),)));
     c.pool.pause_deposits();
     c.pool.unpause_deposits();
     StellarAssetClient::new(env, &c.token).mint(&c.admin, &10);
     c.pool.add_liquidity(&10);
-    assert!(c.pool.try_init_bridge(&config(env, &c.poster, &c.attester, &c.out_v, &c.in_v)).is_err());
+    assert!(
+        c.pool
+            .try_init_bridge(&config(env, &c.poster, &c.attester, &c.out_v, &c.in_v))
+            .is_err()
+    );
     let next = Address::generate(env);
     c.pool.update_admin(&next);
     c.pool.accept_admin();
@@ -828,8 +1016,16 @@ fn adv_policy_flags_cannot_change_after_construction() {
 /// `WrongExtHash` (see the PR #16 findings): the ext-data hash is checked to
 /// be right first, so that is the only way this call can answer 10.
 fn assert_token_balance_error(c: &Ctx, p: &Proof, ext: &ExtData) {
-    assert_eq!(p.ext_data_hash, c.pool.hash_ext_data(ext), "the ext-data hash is correct");
-    assert_eq!(err(c.pool.try_transact(p, ext, &Address::generate(&c.env))), Error::WrongExtHash, "the token's BalanceError (10)");
+    assert_eq!(
+        p.ext_data_hash,
+        c.pool.hash_ext_data(ext),
+        "the ext-data hash is correct"
+    );
+    assert_eq!(
+        err(c.pool.try_transact(p, ext, &Address::generate(&c.env))),
+        Error::WrongExtHash,
+        "the token's BalanceError (10)"
+    );
 }
 
 #[test]
@@ -845,15 +1041,24 @@ fn adv_withdrawal_above_the_pool_balance_fails_atomically() {
     let (p, ext) = mk_tx(&c, 1, 2, -5_000_001, &recipient);
     accept_tx(&c, &p);
     assert_token_balance_error(&c, &p, &ext);
-    assert!(!c.pool.is_spent(&n(&c, 1)) && !c.pool.is_spent(&n(&c, 2)), "nullifiers not marked");
+    assert!(
+        !c.pool.is_spent(&n(&c, 1)) && !c.pool.is_spent(&n(&c, 2)),
+        "nullifiers not marked"
+    );
     assert_eq!(c.pool.get_root(), root, "no note inserted");
-    assert_eq!((t.balance(&c.pool.address), t.balance(&recipient)), (5_000_000, 0));
+    assert_eq!(
+        (t.balance(&c.pool.address), t.balance(&recipient)),
+        (5_000_000, 0)
+    );
 
     // The same notes withdraw what the pool holds.
     let (p, ext) = mk_tx(&c, 1, 2, -5_000_000, &recipient);
     accept_tx(&c, &p);
     c.pool.transact(&p, &ext, &Address::generate(env));
-    assert_eq!((t.balance(&c.pool.address), t.balance(&recipient)), (0, 5_000_000));
+    assert_eq!(
+        (t.balance(&c.pool.address), t.balance(&recipient)),
+        (0, 5_000_000)
+    );
 }
 
 /// A claim the pool can't pay yet stays withdrawable: the withdrawal fails
@@ -894,10 +1099,16 @@ fn adv_bridge_out_proof_replayed_on_another_pool_is_refused() {
     let (p, ext) = mk_out(&a, 1, 2, &n(&a, 0xC1));
     accept_out(&a, &p);
     assert_eq!(p.root, b.pool.get_root());
-    assert_eq!(err(b.pool.try_bridge_out(&p, &ext, &Address::generate(env))), Error::WrongExtHash);
+    assert_eq!(
+        err(b.pool.try_bridge_out(&p, &ext, &Address::generate(env))),
+        Error::WrongExtHash
+    );
     let (mut p2, _) = mk_out(&a, 1, 2, &n(&a, 0xC1));
     p2.ext_data_hash = b.pool.hash_bridge_out_ext_data(&ext);
-    assert_eq!(err(b.pool.try_bridge_out(&p2, &ext, &Address::generate(env))), Error::InvalidProof);
+    assert_eq!(
+        err(b.pool.try_bridge_out(&p2, &ext, &Address::generate(env))),
+        Error::InvalidProof
+    );
     a.pool.bridge_out(&p, &ext, &Address::generate(env));
 }
 
@@ -911,10 +1122,16 @@ fn adv_bridge_in_proof_replayed_on_another_pool_is_refused() {
     post(&b, &root);
     let (p, ext) = mk_in(&a, 0xCA, &root);
     accept_in(&a, &p);
-    assert_eq!(err(b.pool.try_bridge_in(&p, &ext, &Address::generate(env))), Error::WrongExtHash);
+    assert_eq!(
+        err(b.pool.try_bridge_in(&p, &ext, &Address::generate(env))),
+        Error::WrongExtHash
+    );
     let (mut p2, _) = mk_in(&a, 0xCA, &root);
     p2.ext_data_hash = b.pool.hash_bridge_in_ext_data(&ext);
-    assert_eq!(err(b.pool.try_bridge_in(&p2, &ext, &Address::generate(env))), Error::InvalidProof);
+    assert_eq!(
+        err(b.pool.try_bridge_in(&p2, &ext, &Address::generate(env))),
+        Error::InvalidProof
+    );
     a.pool.bridge_in(&p, &ext, &Address::generate(env));
     assert!(!b.pool.is_claimed(&n(&a, 0xCA)));
 }
@@ -938,7 +1155,10 @@ fn adv_expired_claim_nullifier_never_reads_as_unclaimed() {
     assert!(FAR_LEDGER > until);
     assert!(c.pool.is_claimed(&n(&c, 0xCA)));
     let (p, ext) = mk_in(&c, 0xCA, &remote_root(&c.env));
-    assert_eq!(err(c.pool.try_bridge_in(&p, &ext, &Address::generate(&c.env))), Error::AlreadyClaimed);
+    assert_eq!(
+        err(c.pool.try_bridge_in(&p, &ext, &Address::generate(&c.env))),
+        Error::AlreadyClaimed
+    );
     // The posted remote root is archived too: it is restored, not read as
     // unknown, so another message under it is still claimable.
     assert!(FAR_LEDGER > live_until_at_post);
@@ -962,10 +1182,16 @@ fn adv_expired_spent_nullifier_never_reads_as_unspent() {
     }
     let (p, ext) = mk_out(&c, 1, 5, &n(&c, 0xC2));
     accept_out(&c, &p);
-    assert_eq!(err(c.pool.try_bridge_out(&p, &ext, &Address::generate(&c.env))), Error::AlreadySpentNullifier);
+    assert_eq!(
+        err(c.pool.try_bridge_out(&p, &ext, &Address::generate(&c.env))),
+        Error::AlreadySpentNullifier
+    );
     let (p, ext) = mk_tx(&c, 6, 3, 0, &Address::generate(&c.env));
     accept_tx(&c, &p);
-    assert_eq!(err(c.pool.try_transact(&p, &ext, &Address::generate(&c.env))), Error::AlreadySpentNullifier);
+    assert_eq!(
+        err(c.pool.try_transact(&p, &ext, &Address::generate(&c.env))),
+        Error::AlreadySpentNullifier
+    );
 }
 
 /// With the network's minimum persistent TTL, a message with the longest
@@ -974,7 +1200,9 @@ fn adv_expired_spent_nullifier_never_reads_as_unspent() {
 #[test]
 fn adv_pending_message_is_renewed_until_settlement() {
     let c = ctx();
-    c.env.ledger().set_min_persistent_entry_ttl(NETWORK_MIN_PERSISTENT_TTL);
+    c.env
+        .ledger()
+        .set_min_persistent_entry_ttl(NETWORK_MIN_PERSISTENT_TTL);
     let msg = n(&c, 0xC1);
     let (mut p, ext) = mk_out(&c, 1, 2, &msg);
     p.deadline_bucket = hour(&c.env) + 48;
@@ -985,12 +1213,19 @@ fn adv_pending_message_is_renewed_until_settlement() {
     // The margin comes from the network's minimum TTL, not from the pool:
     // `bridge_out` extends `Pending(C)` by at most a day (see the PR #16
     // findings for task 2.6).
-    assert!(live_until(&c, &key) > settle_ledger, "live until the settlement window opens");
+    assert!(
+        live_until(&c, &key) > settle_ledger,
+        "live until the settlement window opens"
+    );
 
     to_settle_time(&c, p.deadline_bucket);
     c.env.ledger().set_sequence_number(settle_ledger);
-    c.pool.finalize(&msg, &sign(&c, &c.attester, &c.pool, &msg, 2));
-    assert!(live_until(&c, &key) > settle_ledger + NETWORK_MIN_PERSISTENT_TTL / 2, "renewed on settlement");
+    c.pool
+        .finalize(&msg, &sign(&c, &c.attester, &c.pool, &msg, 2));
+    assert!(
+        live_until(&c, &key) > settle_ledger + NETWORK_MIN_PERSISTENT_TTL / 2,
+        "renewed on settlement"
+    );
 
     // A second message past its TTL (SDK minimum TTL): restored, settled.
     let d = ctx();
@@ -999,8 +1234,15 @@ fn adv_pending_message_is_renewed_until_settlement() {
     let until = live_until(&d, &BridgeKey::Pending(other.clone()));
     to_settle_time(&d, q.deadline_bucket);
     d.env.ledger().set_sequence_number(until + 1);
-    assert_eq!(d.pool.get_pending_message(&other).expect("restored, not absent").status, 1);
-    d.pool.refund(&other, &sign(&d, &d.attester, &d.pool, &other, 1));
+    assert_eq!(
+        d.pool
+            .get_pending_message(&other)
+            .expect("restored, not absent")
+            .status,
+        1
+    );
+    d.pool
+        .refund(&other, &sign(&d, &d.attester, &d.pool, &other, 1));
 }
 
 // ========== P-17 Tree exhaustion ==========
@@ -1025,32 +1267,44 @@ fn adv_bridge_out_refuses_an_insertion_into_a_full_outbox() {
     let root = c.pool.get_root();
     let (p, ext) = mk_out(&c, 3, 4, &n(&c, 0xC2));
     accept_out(&c, &p);
-    assert_eq!(err(c.pool.try_bridge_out(&p, &ext, &Address::generate(&c.env))), Error::MerkleTreeFull);
+    assert_eq!(
+        err(c.pool.try_bridge_out(&p, &ext, &Address::generate(&c.env))),
+        Error::MerkleTreeFull
+    );
     assert!(!c.pool.is_spent(&n(&c, 3)), "nullifiers not marked");
     assert_eq!(c.pool.get_root(), root, "change notes not inserted");
     assert!(c.pool.get_pending_message(&n(&c, 0xC2)).is_none());
 }
-
 
 // ========== Real proofs (P-8, P-9, C-11) ==========
 
 // The committed verification keys, in the three forms the repository holds:
 // the snarkjs JSON the deploy script builds the verifier contracts from, and
 // the Rust constants and Soroban bytes generated from it.
-#[path = "../../../deployments/zkross/circuit_keys/bridge_out_vk_const.rs"]
-mod bridge_out_vk;
 #[path = "../../../deployments/zkross/circuit_keys/bridge_in_vk_const.rs"]
 mod bridge_in_vk;
+#[path = "../../../deployments/zkross/circuit_keys/bridge_out_vk_const.rs"]
+mod bridge_out_vk;
 #[path = "../../../deployments/testnet/circuit_keys/policy_tx_2_2_gvk_T_vk_const.rs"]
 mod transact_vk;
 
-const OUT_VK_JSON: &str = include_str!("../../../deployments/zkross/circuit_keys/bridge_out_vk.json");
+const OUT_VK_JSON: &str =
+    include_str!("../../../deployments/zkross/circuit_keys/bridge_out_vk.json");
 const IN_VK_JSON: &str = include_str!("../../../deployments/zkross/circuit_keys/bridge_in_vk.json");
-const OUT_VK_BIN: &[u8] = include_bytes!("../../../deployments/zkross/circuit_keys/bridge_out_vk_soroban.bin");
-const IN_VK_BIN: &[u8] = include_bytes!("../../../deployments/zkross/circuit_keys/bridge_in_vk_soroban.bin");
+const OUT_VK_BIN: &[u8] =
+    include_bytes!("../../../deployments/zkross/circuit_keys/bridge_out_vk_soroban.bin");
+const IN_VK_BIN: &[u8] =
+    include_bytes!("../../../deployments/zkross/circuit_keys/bridge_in_vk_soroban.bin");
 const DEPLOY_SCRIPT: &str = include_str!("../../../../scripts/testnet/deploy-stellar.sh");
 
-fn vk_from_consts(env: &Env, alpha: &[u8; 64], beta: &[u8; 128], gamma: &[u8; 128], delta: &[u8; 128], ic: &[[u8; 64]]) -> VerificationKeyBytes {
+fn vk_from_consts(
+    env: &Env,
+    alpha: &[u8; 64],
+    beta: &[u8; 128],
+    gamma: &[u8; 128],
+    delta: &[u8; 128],
+    ic: &[[u8; 64]],
+) -> VerificationKeyBytes {
     let mut v = Vec::new(env);
     for p in ic {
         v.push_back(BytesN::from_array(env, p));
@@ -1098,7 +1352,12 @@ fn fq(s: &str) -> Fq {
 
 /// The JSON key converted as the verifier's build script converts it.
 fn vk_from_json(env: &Env, json: &str) -> VerificationKeyBytes {
-    let g1 = |v: &[&str]| BytesN::from_array(env, &g1_bytes_from_ark(ArkG1::new_unchecked(fq(v[0]), fq(v[1]))));
+    let g1 = |v: &[&str]| {
+        BytesN::from_array(
+            env,
+            &g1_bytes_from_ark(ArkG1::new_unchecked(fq(v[0]), fq(v[1]))),
+        )
+    };
     let g2 = |v: &[&str]| {
         let x = Fq2::new(fq(v[0]), fq(v[1]));
         let y = Fq2::new(fq(v[2]), fq(v[3]));
@@ -1106,7 +1365,11 @@ fn vk_from_json(env: &Env, json: &str) -> VerificationKeyBytes {
     };
     let n_public: usize = {
         let at = json.find("\"nPublic\"").expect("nPublic") + 10;
-        let digits: alloc::string::String = json[at..].chars().skip_while(|c| !c.is_ascii_digit()).take_while(char::is_ascii_digit).collect();
+        let digits: alloc::string::String = json[at..]
+            .chars()
+            .skip_while(|c| !c.is_ascii_digit())
+            .take_while(char::is_ascii_digit)
+            .collect();
         digits.parse().expect("count")
     };
     let ic_strings = json_strings(json, "IC", 3 * (n_public + 1));
@@ -1129,7 +1392,10 @@ fn vk_from_bin(env: &Env, b: &[u8]) -> VerificationKeyBytes {
     assert_eq!(b.len(), 452 + 64 * count);
     let mut ic = Vec::new(env);
     for i in 0..count {
-        ic.push_back(BytesN::from_array(env, b[452 + 64 * i..516 + 64 * i].try_into().expect("64")));
+        ic.push_back(BytesN::from_array(
+            env,
+            b[452 + 64 * i..516 + 64 * i].try_into().expect("64"),
+        ));
     }
     VerificationKeyBytes {
         alpha: BytesN::from_array(env, b[..64].try_into().expect("64")),
@@ -1141,11 +1407,18 @@ fn vk_from_bin(env: &Env, b: &[u8]) -> VerificationKeyBytes {
 }
 
 fn same_vk(a: &VerificationKeyBytes, b: &VerificationKeyBytes) -> bool {
-    a.alpha == b.alpha && a.beta == b.beta && a.gamma == b.gamma && a.delta == b.delta && a.ic == b.ic
+    a.alpha == b.alpha
+        && a.beta == b.beta
+        && a.gamma == b.gamma
+        && a.delta == b.delta
+        && a.ic == b.ic
 }
 
 fn h(env: &Env, s: &str) -> U256 {
-    U256::from_be_bytes(env, &Bytes::from_array(env, &hex32(s.trim_start_matches("0x"))))
+    U256::from_be_bytes(
+        env,
+        &Bytes::from_array(env, &hex32(s.trim_start_matches("0x"))),
+    )
 }
 
 fn proof_of(env: &Env, b: &[u8; 256]) -> Groth16Proof {
@@ -1169,7 +1442,10 @@ fn cts_from(env: &Env, s: &[&str], count: usize) -> Vec<GvkCiphertext> {
     let mut v = Vec::new(env);
     for k in 0..count {
         v.push_back(GvkCiphertext {
-            r: BabyJubJubPoint { x: h(env, s[2 * k]), y: h(env, s[2 * k + 1]) },
+            r: BabyJubJubPoint {
+                x: h(env, s[2 * k]),
+                y: h(env, s[2 * k + 1]),
+            },
             c1: h(env, s[2 * count + k]),
             c2: h(env, s[3 * count + k]),
             c3: h(env, s[4 * count + k]),
@@ -1225,7 +1501,8 @@ struct Real {
 /// with stay the same; `fixtures_match_this_pool` checks it.
 fn real_ctx() -> Real {
     let r = real_pool(None);
-    r.pool.post_remote_root(&h(&r.env, fixtures::IN_SIGNALS[13]));
+    r.pool
+        .post_remote_root(&h(&r.env, fixtures::IN_SIGNALS[13]));
     r
 }
 
@@ -1236,14 +1513,24 @@ fn real_pool(d: Option<(u32, u32)>) -> Real {
     env.mock_all_auths();
     env.cost_estimate().budget().reset_unlimited();
     env.ledger().set_timestamp(NOW);
-    env.ledger().set_network_id(env.crypto().sha256(&Bytes::from_slice(&env, TESTNET_PASSPHRASE)).to_array());
+    env.ledger().set_network_id(
+        env.crypto()
+            .sha256(&Bytes::from_slice(&env, TESTNET_PASSPHRASE))
+            .to_array(),
+    );
     let pool_id = Address::generate(&env);
     let token = Address::generate(&env);
     let setup = setup_test_contracts(&env);
     let transact_v = env.register(StrictVerifier, ());
     let d = match d {
-        Some((x, y)) => BabyJubJubPoint { x: U256::from_u32(&env, x), y: U256::from_u32(&env, y) },
-        None => BabyJubJubPoint { x: h(&env, fixtures::D[0]), y: h(&env, fixtures::D[1]) },
+        Some((x, y)) => BabyJubJubPoint {
+            x: U256::from_u32(&env, x),
+            y: U256::from_u32(&env, y),
+        },
+        None => BabyJubJubPoint {
+            x: h(&env, fixtures::D[0]),
+            y: h(&env, fixtures::D[1]),
+        },
     };
     env.register_at(
         &pool_id,
@@ -1267,8 +1554,19 @@ fn real_pool(d: Option<(u32, u32)>) -> Real {
     let pool = PoolGvkContractClient::new(&env, &pool_id);
     let out_v = env.register(TestVerifier, (out_vk(&env),));
     let in_v = env.register(TestVerifier, (in_vk(&env),));
-    pool.init_bridge(&config(&env, &Address::generate(&env), &attester_key(7), &out_v, &in_v));
-    Real { env, pool, out_v, in_v }
+    pool.init_bridge(&config(
+        &env,
+        &Address::generate(&env),
+        &attester_key(7),
+        &out_v,
+        &in_v,
+    ));
+    Real {
+        env,
+        pool,
+        out_v,
+        in_v,
+    }
 }
 
 /// Prints the values `scripts/security/soroban-proof-fixtures.mjs` proves
@@ -1281,13 +1579,21 @@ fn real_proof_fixture_inputs() {
     let hex = |u: &U256| {
         let mut b = [0u8; 32];
         u.to_be_bytes().copy_into_slice(&mut b);
-        b.iter().map(|x| alloc::format!("{x:02x}")).collect::<alloc::string::String>()
+        b.iter()
+            .map(|x| alloc::format!("{x:02x}"))
+            .collect::<alloc::string::String>()
     };
     std::println!(
         "FIXTURE|0x{}|0x{}|0x{}|{}",
         hex(&r.pool.get_root()),
-        hex(&bytes_u256(&r.env, &r.pool.hash_bridge_out_ext_data(&out_ext(&r.env)))),
-        hex(&bytes_u256(&r.env, &r.pool.hash_bridge_in_ext_data(&in_ext(&r.env)))),
+        hex(&bytes_u256(
+            &r.env,
+            &r.pool.hash_bridge_out_ext_data(&out_ext(&r.env))
+        )),
+        hex(&bytes_u256(
+            &r.env,
+            &r.pool.hash_bridge_in_ext_data(&in_ext(&r.env))
+        )),
         hour(&r.env),
     );
 }
@@ -1302,18 +1608,48 @@ fn fixtures_match_this_pool() {
     let i = real_in(env, &fixtures::IN_PROOF, &fixtures::IN_SIGNALS);
     let regen = "regenerate with scripts/security/soroban-proof-fixtures.mjs";
     assert_eq!(o.root, r.pool.get_root(), "{regen}");
-    assert_eq!(o.ext_data_hash, r.pool.hash_bridge_out_ext_data(&out_ext(env)), "{regen}");
-    assert_eq!(i.ext_data_hash, r.pool.hash_bridge_in_ext_data(&in_ext(env)), "{regen}");
+    assert_eq!(
+        o.ext_data_hash,
+        r.pool.hash_bridge_out_ext_data(&out_ext(env)),
+        "{regen}"
+    );
+    assert_eq!(
+        i.ext_data_hash,
+        r.pool.hash_bridge_in_ext_data(&in_ext(env)),
+        "{regen}"
+    );
     let d = r.pool.get_admin_view_key();
-    for (s, at) in [(&fixtures::OUT_SIGNALS[..], 30), (&fixtures::IN_SIGNALS[..], 10)] {
-        assert_eq!((h(env, s[at]), h(env, s[at + 1])), (d.x.clone(), d.y.clone()), "{regen}");
+    for (s, at) in [
+        (&fixtures::OUT_SIGNALS[..], 30),
+        (&fixtures::IN_SIGNALS[..], 10),
+    ] {
+        assert_eq!(
+            (h(env, s[at]), h(env, s[at + 1])),
+            (d.x.clone(), d.y.clone()),
+            "{regen}"
+        );
     }
-    assert_eq!(h(env, fixtures::OUT_SIGNALS[43]), U256::from_u128(env, STELLAR_TESTNET));
-    assert_eq!(h(env, fixtures::OUT_SIGNALS[44]), U256::from_u32(env, SEPOLIA));
-    assert_eq!(h(env, fixtures::IN_SIGNALS[20]), U256::from_u32(env, SEPOLIA));
-    assert_eq!(h(env, fixtures::IN_SIGNALS[21]), U256::from_u128(env, STELLAR_TESTNET));
+    assert_eq!(
+        h(env, fixtures::OUT_SIGNALS[43]),
+        U256::from_u128(env, STELLAR_TESTNET)
+    );
+    assert_eq!(
+        h(env, fixtures::OUT_SIGNALS[44]),
+        U256::from_u32(env, SEPOLIA)
+    );
+    assert_eq!(
+        h(env, fixtures::IN_SIGNALS[20]),
+        U256::from_u32(env, SEPOLIA)
+    );
+    assert_eq!(
+        h(env, fixtures::IN_SIGNALS[21]),
+        U256::from_u128(env, STELLAR_TESTNET)
+    );
     let cfg = r.pool.get_bridge_config();
-    for (scale, asset) in [(fixtures::OUT_SIGNALS[41], fixtures::OUT_SIGNALS[42]), (fixtures::IN_SIGNALS[18], fixtures::IN_SIGNALS[19])] {
+    for (scale, asset) in [
+        (fixtures::OUT_SIGNALS[41], fixtures::OUT_SIGNALS[42]),
+        (fixtures::IN_SIGNALS[18], fixtures::IN_SIGNALS[19]),
+    ] {
         assert_eq!(h(env, scale), U256::from_u32(env, crate::SCALE), "{regen}");
         assert_eq!(h(env, asset), cfg.asset_id, "{regen}");
     }
@@ -1326,9 +1662,19 @@ fn adv_bridge_verifiers_embed_the_committed_keys() {
         ("bridge_out", out_vk(&env), OUT_VK_JSON, OUT_VK_BIN, 46u32),
         ("bridge_in", in_vk(&env), IN_VK_JSON, IN_VK_BIN, 23),
     ] {
-        assert!(same_vk(&consts, &vk_from_json(&env, json)), "{stem}: the constants are the JSON key");
-        assert!(same_vk(&consts, &vk_from_bin(&env, bin)), "{stem}: the Soroban bytes are the JSON key");
-        assert_eq!(consts.ic.len(), inputs + 1, "{stem}: one IC point per public signal, plus one");
+        assert!(
+            same_vk(&consts, &vk_from_json(&env, json)),
+            "{stem}: the constants are the JSON key"
+        );
+        assert!(
+            same_vk(&consts, &vk_from_bin(&env, bin)),
+            "{stem}: the Soroban bytes are the JSON key"
+        );
+        assert_eq!(
+            consts.ic.len(),
+            inputs + 1,
+            "{stem}: one IC point per public signal, plus one"
+        );
     }
     // The deploy script builds the bridge verifiers from these JSON files.
     assert!(DEPLOY_SCRIPT.contains("for stem in policy_tx_2_2_gvk_T bridge_out bridge_in"));
@@ -1337,8 +1683,14 @@ fn adv_bridge_verifiers_embed_the_committed_keys() {
     // And the committed proving keys' proofs verify under them.
     let r = real_ctx();
     let e = &r.env;
-    assert!(TestVerifierClient::new(e, &r.out_v).verify(&proof_of(e, &fixtures::OUT_PROOF), &signals(e, &fixtures::OUT_SIGNALS)));
-    assert!(TestVerifierClient::new(e, &r.in_v).verify(&proof_of(e, &fixtures::IN_PROOF), &signals(e, &fixtures::IN_SIGNALS)));
+    assert!(TestVerifierClient::new(e, &r.out_v).verify(
+        &proof_of(e, &fixtures::OUT_PROOF),
+        &signals(e, &fixtures::OUT_SIGNALS)
+    ));
+    assert!(TestVerifierClient::new(e, &r.in_v).verify(
+        &proof_of(e, &fixtures::IN_PROOF),
+        &signals(e, &fixtures::IN_SIGNALS)
+    ));
 }
 
 /// A real proof made for another view key D' (notes encrypted to D'): valid
@@ -1348,10 +1700,25 @@ fn adv_bridge_out_refuses_a_proof_for_another_view_key() {
     let r = real_ctx();
     let e = &r.env;
     let verifier = TestVerifierClient::new(e, &r.out_v);
-    assert!(verifier.verify(&proof_of(e, &fixtures::OUT_OTHER_D_PROOF), &signals(e, &fixtures::OUT_OTHER_D_SIGNALS)), "valid for D'");
+    assert!(
+        verifier.verify(
+            &proof_of(e, &fixtures::OUT_OTHER_D_PROOF),
+            &signals(e, &fixtures::OUT_OTHER_D_SIGNALS)
+        ),
+        "valid for D'"
+    );
     assert_ne!(fixtures::OUT_OTHER_D_SIGNALS[30], fixtures::OUT_SIGNALS[30]);
-    let p = real_out(e, &fixtures::OUT_OTHER_D_PROOF, &fixtures::OUT_OTHER_D_SIGNALS);
-    assert_eq!(err(r.pool.try_bridge_out(&p, &out_ext(e), &Address::generate(e))), Error::InvalidProof);
+    let p = real_out(
+        e,
+        &fixtures::OUT_OTHER_D_PROOF,
+        &fixtures::OUT_OTHER_D_SIGNALS,
+    );
+    assert_eq!(
+        err(r
+            .pool
+            .try_bridge_out(&p, &out_ext(e), &Address::generate(e))),
+        Error::InvalidProof
+    );
     let p = real_out(e, &fixtures::OUT_PROOF, &fixtures::OUT_SIGNALS);
     r.pool.bridge_out(&p, &out_ext(e), &Address::generate(e));
 }
@@ -1361,9 +1728,22 @@ fn adv_bridge_in_refuses_a_proof_for_another_view_key() {
     let r = real_ctx();
     let e = &r.env;
     let verifier = TestVerifierClient::new(e, &r.in_v);
-    assert!(verifier.verify(&proof_of(e, &fixtures::IN_OTHER_D_PROOF), &signals(e, &fixtures::IN_OTHER_D_SIGNALS)), "valid for D'");
-    let p = real_in(e, &fixtures::IN_OTHER_D_PROOF, &fixtures::IN_OTHER_D_SIGNALS);
-    assert_eq!(err(r.pool.try_bridge_in(&p, &in_ext(e), &Address::generate(e))), Error::InvalidProof);
+    assert!(
+        verifier.verify(
+            &proof_of(e, &fixtures::IN_OTHER_D_PROOF),
+            &signals(e, &fixtures::IN_OTHER_D_SIGNALS)
+        ),
+        "valid for D'"
+    );
+    let p = real_in(
+        e,
+        &fixtures::IN_OTHER_D_PROOF,
+        &fixtures::IN_OTHER_D_SIGNALS,
+    );
+    assert_eq!(
+        err(r.pool.try_bridge_in(&p, &in_ext(e), &Address::generate(e))),
+        Error::InvalidProof
+    );
     let p = real_in(e, &fixtures::IN_PROOF, &fixtures::IN_SIGNALS);
     r.pool.bridge_in(&p, &in_ext(e), &Address::generate(e));
 }
@@ -1372,10 +1752,11 @@ fn adv_bridge_in_refuses_a_proof_for_another_view_key() {
 fn g2_outside_the_subgroup() -> [u8; 128] {
     let mut x = Fq2::new(Fq::from(1u64), Fq::from(0u64));
     loop {
-        if let Some(p) = ArkG2::get_point_from_x_unchecked(x, false) {
-            if p.is_on_curve() && !p.is_in_correct_subgroup_assuming_on_curve() {
-                return g2_bytes_from_ark(p);
-            }
+        if let Some(p) = ArkG2::get_point_from_x_unchecked(x, false)
+            && p.is_on_curve()
+            && !p.is_in_correct_subgroup_assuming_on_curve()
+        {
+            return g2_bytes_from_ark(p);
         }
         x.c0 += Fq::from(1u64);
     }
@@ -1419,10 +1800,20 @@ fn adv_bridge_out_refuses_points_off_the_curve() {
 
     for (i, bytes) in cases.iter().enumerate() {
         let p = real_out(e, bytes, &fixtures::OUT_SIGNALS);
-        assert_eq!(err(r.pool.try_bridge_out(&p, &out_ext(e), &Address::generate(e))), Error::InvalidProof, "case {i}");
+        assert_eq!(
+            err(r
+                .pool
+                .try_bridge_out(&p, &out_ext(e), &Address::generate(e))),
+            Error::InvalidProof,
+            "case {i}"
+        );
     }
     assert!(!r.pool.is_spent(&h(e, fixtures::OUT_SIGNALS[35])));
-    r.pool.bridge_out(&real_out(e, &good, &fixtures::OUT_SIGNALS), &out_ext(e), &Address::generate(e));
+    r.pool.bridge_out(
+        &real_out(e, &good, &fixtures::OUT_SIGNALS),
+        &out_ext(e),
+        &Address::generate(e),
+    );
 }
 
 fn fq_be(b: &[u8]) -> Fq {
@@ -1437,12 +1828,25 @@ fn adv_bridge_in_refuses_a_transact_proof() {
     let r = real_ctx();
     let e = &r.env;
     let tv = e.register(TestVerifier, (transact_vk(e),));
-    assert!(TestVerifierClient::new(e, &tv).verify(&proof_of(e, &fixtures::TX_PROOF), &signals(e, &fixtures::TX_SIGNALS)), "a valid transact proof");
+    assert!(
+        TestVerifierClient::new(e, &tv).verify(
+            &proof_of(e, &fixtures::TX_PROOF),
+            &signals(e, &fixtures::TX_SIGNALS)
+        ),
+        "a valid transact proof"
+    );
     let mut p = real_in(e, &fixtures::IN_PROOF, &fixtures::IN_SIGNALS);
     p.proof = proof_of(e, &fixtures::TX_PROOF);
-    assert_eq!(err(r.pool.try_bridge_in(&p, &in_ext(e), &Address::generate(e))), Error::InvalidProof);
+    assert_eq!(
+        err(r.pool.try_bridge_in(&p, &in_ext(e), &Address::generate(e))),
+        Error::InvalidProof
+    );
     assert!(!r.pool.is_claimed(&h(e, fixtures::IN_SIGNALS[15])));
-    r.pool.bridge_in(&real_in(e, &fixtures::IN_PROOF, &fixtures::IN_SIGNALS), &in_ext(e), &Address::generate(e));
+    r.pool.bridge_in(
+        &real_in(e, &fixtures::IN_PROOF, &fixtures::IN_SIGNALS),
+        &in_ext(e),
+        &Address::generate(e),
+    );
 }
 
 #[test]
@@ -1451,8 +1855,17 @@ fn adv_bridge_out_refuses_a_bridge_in_proof() {
     let e = &r.env;
     let mut p = real_out(e, &fixtures::OUT_PROOF, &fixtures::OUT_SIGNALS);
     p.proof = proof_of(e, &fixtures::IN_PROOF);
-    assert_eq!(err(r.pool.try_bridge_out(&p, &out_ext(e), &Address::generate(e))), Error::InvalidProof);
-    r.pool.bridge_out(&real_out(e, &fixtures::OUT_PROOF, &fixtures::OUT_SIGNALS), &out_ext(e), &Address::generate(e));
+    assert_eq!(
+        err(r
+            .pool
+            .try_bridge_out(&p, &out_ext(e), &Address::generate(e))),
+        Error::InvalidProof
+    );
+    r.pool.bridge_out(
+        &real_out(e, &fixtures::OUT_PROOF, &fixtures::OUT_SIGNALS),
+        &out_ext(e),
+        &Address::generate(e),
+    );
 }
 
 /// Each public value of a valid real claim changed by one, the rest kept.
@@ -1461,7 +1874,10 @@ fn adv_bridge_in_refuses_a_real_proof_with_one_signal_changed() {
     let r = real_ctx();
     let e = &r.env;
     let one = U256::from_u32(e, 1);
-    let other_ext = BridgeInExtData { encrypted_output0: Bytes::from_slice(e, &[0xd2]), encrypted_output1: Bytes::from_slice(e, &[0xd1]) };
+    let other_ext = BridgeInExtData {
+        encrypted_output0: Bytes::from_slice(e, &[0xd2]),
+        encrypted_output1: Bytes::from_slice(e, &[0xd1]),
+    };
     for i in 0..15u32 {
         let mut p = real_in(e, &fixtures::IN_PROOF, &fixtures::IN_SIGNALS);
         let mut ext = in_ext(e);
@@ -1492,7 +1908,15 @@ fn adv_bridge_in_refuses_a_real_proof_with_one_signal_changed() {
                 p.ciphertexts.set(k, ct);
             }
         }
-        assert_eq!(err(r.pool.try_bridge_in(&p, &ext, &Address::generate(e))), Error::InvalidProof, "signal {i}");
+        assert_eq!(
+            err(r.pool.try_bridge_in(&p, &ext, &Address::generate(e))),
+            Error::InvalidProof,
+            "signal {i}"
+        );
     }
-    r.pool.bridge_in(&real_in(e, &fixtures::IN_PROOF, &fixtures::IN_SIGNALS), &in_ext(e), &Address::generate(e));
+    r.pool.bridge_in(
+        &real_in(e, &fixtures::IN_PROOF, &fixtures::IN_SIGNALS),
+        &in_ext(e),
+        &Address::generate(e),
+    );
 }

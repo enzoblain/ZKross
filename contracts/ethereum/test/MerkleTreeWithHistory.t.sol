@@ -47,7 +47,9 @@ contract MerkleTreeWithHistoryTest is Test {
                 (uint32 i0, uint32 i1) = t.insert(leaves[2 * i], leaves[2 * i + 1]);
                 assertEq(i0, 2 * i);
                 assertEq(i1, 2 * i + 1);
-                assertEq(t.lastRoot(), roots[i], string.concat("levels ", vm.toString(levels), " pair ", vm.toString(i)));
+                assertEq(
+                    t.lastRoot(), roots[i], string.concat("levels ", vm.toString(levels), " pair ", vm.toString(i))
+                );
             }
         }
     }

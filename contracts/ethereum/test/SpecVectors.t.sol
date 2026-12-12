@@ -32,7 +32,7 @@ contract SpecVectorsTest is Test {
         json = vm.readFile("test/fixtures/spec_vectors.json");
     }
 
-    function _msg(uint256 i, string memory key) internal view returns (string memory) {
+    function _msg(uint256 i, string memory key) internal pure returns (string memory) {
         return string.concat(".bridge_messages[", vm.toString(i), "].", key);
     }
 
@@ -79,8 +79,10 @@ contract SpecVectorsTest is Test {
         address attester = vm.parseJsonAddress(json, ".attestations.cases[0].attester_address");
         assertEq(attester, vm.addr(1));
         uint256 c = vm.parseJsonUint(json, _msg(0, "C"));
-        bytes32[2] memory pools =
-            [vm.parseJsonBytes32(json, ".attestations.stellar_source_pool_id"), vm.parseJsonBytes32(json, ".attestations.ethereum_source_pool_id")];
+        bytes32[2] memory pools = [
+            vm.parseJsonBytes32(json, ".attestations.stellar_source_pool_id"),
+            vm.parseJsonBytes32(json, ".attestations.ethereum_source_pool_id")
+        ];
         uint256[2] memory chains = [
             vm.parseUint(vm.parseJsonString(json, ".chain_ids.stellar_testnet")),
             vm.parseUint(vm.parseJsonString(json, ".chain_ids.sepolia"))
@@ -88,7 +90,8 @@ contract SpecVectorsTest is Test {
         for (uint256 i = 0; i < 2; i++) {
             string memory k = string.concat(".attestations.cases[", vm.toString(i), "].");
             uint8 status = uint8(vm.parseJsonUint(json, string.concat(k, "status")));
-            bytes memory message = abi.encodePacked("ZKROSS-ATTEST-v1", bytes32(chains[i]), pools[i], bytes32(c), status);
+            bytes memory message =
+                abi.encodePacked("ZKROSS-ATTEST-v1", bytes32(chains[i]), pools[i], bytes32(c), status);
             assertEq(message, vm.parseJsonBytes(json, string.concat(k, "message")));
             bytes32 digest = keccak256(message);
             assertEq(digest, vm.parseJsonBytes32(json, string.concat(k, "digest")));

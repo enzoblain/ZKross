@@ -1,0 +1,3 @@
+# Forge writes a recovery lock next to each broadcast record while a
+# script runs; it is runtime state, not part of the deployment record.
+broadcast/**/*.lock
