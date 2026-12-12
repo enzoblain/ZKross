@@ -1,4 +1,4 @@
-//! Phase 0 (ZKross): Poseidon2 test vectors from SPP's own code.
+//! ZKross: Poseidon2 test vectors from SPP's own code.
 //!
 //! Every value comes from SPP's on-chain implementation
 //! (`soroban_utils::poseidon2_*`, run through the real Soroban host in test

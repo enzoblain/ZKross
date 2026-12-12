@@ -11,6 +11,9 @@
 #            settlements), user (new random keys; fund them yourself).
 #   Shared:  the refund attester's secp256k1 key and the Global View Key
 #            admin scalar.
+#
+# Usage: bash scripts/testnet/create-accounts.sh
+# Needs the Stellar CLI, Foundry's cast, jq and openssl.
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 ENV="$REPO/.env"
@@ -41,7 +44,7 @@ for role in deployer poster relayer attester reader alice bob fresh; do
   if ! curl -sf "$HORIZON/accounts/$addr" >/dev/null; then
     curl -sf "https://friendbot.stellar.org/?addr=$addr" >/dev/null
   fi
-  ROLE=$(echo "$role" | tr a-z A-Z)
+  ROLE=$(echo "$role" | tr '[:lower:]' '[:upper:]')
   put "STELLAR_${ROLE}_ADDRESS" "$addr"
   put "STELLAR_${ROLE}_SECRET" "$(stellar keys show "$id")"
 done

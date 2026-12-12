@@ -2,6 +2,8 @@
 # Builds the Ethereum contracts and writes ShieldedPool's ABI to the frontend
 # (apps/frontend/src/lib/abi/shielded-pool.ts, committed so the frontend
 # builds without Foundry). Rerun after any change to ShieldedPool's interface.
+#
+# Usage: bash scripts/build/export-abi.sh
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$REPO/contracts/ethereum"

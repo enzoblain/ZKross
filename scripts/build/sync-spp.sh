@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# Mirrors spp/ into a WSL-native build directory (fast builds, no build output
-# in the Windows/OneDrive checkout) and seeds testdata/ with the committed keys:
-# SPP's testnet keys and our bridge keys, so the circuit compiler never
-# regenerates a key that already exists.
+# Mirrors spp/ into $ZKROSS_BUILD/spp (default ~/zkross-build/spp), so the
+# circuit and contract builds write their large target/ outside the checkout,
+# and seeds its testdata/ with the committed keys: SPP's testnet keys and our
+# bridge keys, so the circuit compiler never regenerates a key that already
+# exists (a new key would no longer match the deployed verifiers).
+# Prints the mirror's path. Used by stage-zk.sh and deploy-stellar.sh.
+#
+# Usage: bash scripts/build/sync-spp.sh
 set -euo pipefail
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 BUILD="${ZKROSS_BUILD:-$HOME/zkross-build}"

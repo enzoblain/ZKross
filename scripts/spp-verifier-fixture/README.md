@@ -1,6 +1,6 @@
-# Phase 0 helpers
+# SPP verifier fixture helpers
 
-These rebuild the SPP fixtures used by `contracts/ethereum/test/SppVerifier.t.sol`. Run them inside WSL, with the toolchain in `docs/versions.md` and an SPP checkout at the pinned commit.
+These rebuild the SPP fixtures used by `contracts/ethereum/test/SppVerifier.t.sol`. Run them on macOS or Linux, with the toolchain in `docs/versions.md` and an SPP checkout at the pinned commit.
 
 | File | What it does |
 | --- | --- |
@@ -11,15 +11,16 @@ These rebuild the SPP fixtures used by `contracts/ethereum/test/SppVerifier.t.so
 ## Rebuilding the fixture
 
 ```bash
+REPO=$PWD                                       # this repository's root
 SPP=~/zkross-scratch/stellar-private-payments   # pinned commit, see docs/versions.md
 cd $SPP && mkdir -p testdata && cp deployments/testnet/circuit_keys/*.{bin,json} testdata/ && make circuits
-cp -r scripts/phase0/spp-proof-dump ~/zkross-scratch/   # must sit next to the SPP checkout
+cp -r $REPO/scripts/spp-verifier-fixture/spp-proof-dump ~/zkross-scratch/   # must sit next to the SPP checkout
 cd ~/zkross-scratch/spp-proof-dump && cargo run --release -- $SPP \
-  $SPP/target/circuits-artifacts/out/policy_tx_2_2_gvk_T.r1cs ~/zkross-scratch/phase0-proof
-cd ~/zkross-scratch/phase0-proof
+  $SPP/target/circuits-artifacts/out/policy_tx_2_2_gvk_T.r1cs ~/zkross-scratch/spp-proof
+cd ~/zkross-scratch/spp-proof
 cp $SPP/deployments/testnet/circuit_keys/policy_tx_2_2_gvk_T_vk.json vk.json
 snarkjs groth16 verify vk.json public.json proof.json            # must print OK
-node render-verifier.cjs "$(npm root -g)/snarkjs" vk.json Groth16Verifier.sol
+node $REPO/scripts/spp-verifier-fixture/render-verifier.cjs "$(npm root -g)/snarkjs" vk.json Groth16Verifier.sol
 snarkjs zkey export soliditycalldata public.json proof.json > calldata.txt
 ```
 

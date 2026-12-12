@@ -20,6 +20,9 @@
 // (including note secrets) is saved in deploy-out/e2e-state.json (or
 // e2e-relayer-state.json), so a failed run resumes where it stopped instead
 // of spending faucet USDC again. Testnet only; keys from the git-ignored .env.
+//
+// Usage, from the repository root:
+//   ZKROSS_REPO=$PWD npx tsx scripts/e2e/testnet.ts [--relayer]
 import fs from "node:fs";
 import path from "node:path";
 import { Asset, BASE_FEE, Horizon, Keypair, Operation, TransactionBuilder } from "@stellar/stellar-sdk";

@@ -2,7 +2,7 @@
 // the SPP Poseidon2 vector file (read out of SPP's soroban_utils::constants by
 // scripts/poseidon2/spp-poseidon2-vectors), so no constant is copied by hand.
 //
-// Usage: node gen-poseidon2-sol.cjs <poseidon2_vectors.json> <out.sol>
+// Usage: node scripts/poseidon2/gen-poseidon2-sol.cjs <poseidon2_vectors.json> <out.sol>
 const fs = require("fs");
 
 const [vectorsPath, outPath] = process.argv.slice(2);
