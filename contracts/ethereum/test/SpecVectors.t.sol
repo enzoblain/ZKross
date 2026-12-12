@@ -23,7 +23,7 @@ contract OutboxHarness {
     }
 }
 
-/// SPEC.md Part B vectors that the EVM can compute. `C` itself uses the
+/// docs/spec.md Part B vectors that the EVM can compute. `C` itself uses the
 /// t = 4 permutation, which only the circuits need; the Circom tests check it.
 contract SpecVectorsTest is Test {
     string json;

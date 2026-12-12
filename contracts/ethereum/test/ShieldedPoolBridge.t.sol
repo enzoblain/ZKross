@@ -8,7 +8,7 @@ import {PoolTestBase} from "./ShieldedPool.t.sol";
 import {OutboxHarness} from "./SpecVectors.t.sol";
 
 /// Setup and helpers for the bridge tests: a traceable pool with the strict
-/// mock verifiers, and the SPEC.md B8 public inputs built independently of
+/// mock verifiers, and the docs/spec.md B8 public inputs built independently of
 /// the pool. Shared with ShieldedPoolAdversarial.t.sol.
 abstract contract BridgeTestBase is PoolTestBase {
     ShieldedPool pool;
@@ -95,7 +95,7 @@ abstract contract BridgeTestBase is PoolTestBase {
         }
     }
 
-    /// SPEC.md B8 `bridge_out` public signals, built independently.
+    /// docs/spec.md B8 `bridge_out` public signals, built independently.
     function _outInputs(ShieldedPool.BridgeOutProof memory p, Ctx memory c) internal pure returns (uint256[] memory v) {
         v = new uint256[](46);
         uint256 k = _fieldMajor(v, p.ciphertexts);
@@ -118,7 +118,7 @@ abstract contract BridgeTestBase is PoolTestBase {
         assert(k == 46);
     }
 
-    /// SPEC.md B8 `bridge_in` public signals, built independently.
+    /// docs/spec.md B8 `bridge_in` public signals, built independently.
     function _inInputs(ShieldedPool.BridgeInProof memory p, Ctx memory c) internal pure returns (uint256[] memory v) {
         v = new uint256[](23);
         uint256 k = _fieldMajor(v, p.ciphertexts);
@@ -188,7 +188,7 @@ abstract contract BridgeTestBase is PoolTestBase {
     }
 }
 
-/// The bridge functions against SPEC.md Part B, with the strict mock
+/// The bridge functions against docs/spec.md Part B, with the strict mock
 /// verifiers: a proof is accepted only with the exact public inputs built
 /// here, independently of the pool. What the circuits enforce (balance,
 /// range checks, C's preimage, decimal exactness in-circuit) is tested in
@@ -698,7 +698,7 @@ contract ShieldedPoolBridgeTest is BridgeTestBase {
         pool.refund(0xC, abi.encodePacked(r, s));
     }
 
-    /// The attestation digest is SPEC.md B12's layout.
+    /// The attestation digest is docs/spec.md B12's layout.
     function test_attestationDigestLayout() public view {
         bytes32 expected = keccak256(
             abi.encodePacked(
@@ -712,7 +712,7 @@ contract ShieldedPoolBridgeTest is BridgeTestBase {
         assertEq(pool.attestationDigest(0xC, 0x01), expected);
     }
 
-    // ========== Decimal conversion (SPEC.md B1) ==========
+    // ========== Decimal conversion (docs/spec.md B1) ==========
 
     /// Stellar -> Ethereum: 1.2345678 USDC (12 345 678 stroops) bridges as
     /// amount = 1 234 567. On Ethereum (scale 1) the claimed notes hold

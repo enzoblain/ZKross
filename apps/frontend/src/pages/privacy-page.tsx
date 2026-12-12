@@ -69,8 +69,7 @@ const laterLayers = [
   ['Delayed or grouped exits', 'Withdrawals submitted outside a one-to-one timing window.'],
   ['Standard amounts and batches', 'Less distinctive value patterns across transfers.'],
   ['Temporary destinations', 'Fresh recipient addresses for individual payouts.'],
-  ['Fee-paying relayers', 'A relayer submits the payout instead of the recipient.'],
-  ['Encrypted note delivery', 'Recover notes from chain events without keeping secrets only in one browser.'],
+  ['Several relayers', 'More than one operator able to submit claims and withdrawals.'],
 ]
 
 function PrivacyPage() {
@@ -86,13 +85,13 @@ function PrivacyPage() {
             Public actions.<br />Private connection.
           </h1>
           <p className="mt-6 max-w-2xl text-sm leading-6 text-muted sm:text-base sm:leading-7">
-            Zkross protects the link between public on-chain actions and encrypts note data for
+            ZKross protects the link between public on-chain actions and encrypts note data for
             traceable administrative review. Pool deposits and withdrawals remain public.
           </p>
         </div>
 
         <div className="border-l border-accent/35 pl-5">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-accent">MVP boundary</p>
+          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-accent">Privacy boundary</p>
           <p className="mt-3 text-sm leading-6 text-muted">
             A zero-knowledge proof can hide the note used for authorization. It cannot erase
             data already published by Ethereum or Stellar.
@@ -107,7 +106,7 @@ function PrivacyPage() {
             <h2 id="privacy-flow-title" className="mt-2 text-xl font-semibold tracking-[-0.03em]">What the protocol changes — and what it does not</h2>
           </div>
           <span className="w-fit rounded-full border border-warning/25 bg-warning/[0.055] px-3 py-1.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-warning">
-            Circuits active · Sepolia deployment pending
+            Circuits active · testnet only
           </span>
         </div>
 
@@ -220,7 +219,7 @@ function PrivacyPage() {
             <p className="mt-7 text-[10px] font-semibold uppercase tracking-[0.16em] text-subtle">Later hardening</p>
             <h2 id="later-title" className="mt-3 text-xl font-semibold tracking-[-0.03em]">Stronger anonymity needs more than a circuit.</h2>
             <p className="mt-4 text-xs leading-5 text-muted">
-              These techniques reduce timing, amount, and address correlation. They are deliberately outside the current MVP.
+              These techniques reduce timing, amount, and address correlation. They are not part of ZKross today.
             </p>
           </div>
           <div className="divide-y divide-border">
@@ -240,7 +239,7 @@ function PrivacyPage() {
           <LockKeyhole aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
           <div>
             <p className="text-xs font-semibold">Testnet privacy, with explicit limits.</p>
-            <p className="mt-1 text-[11px] leading-5 text-muted">Browser proof generation and on-chain verification are wired. A complete transfer still awaits the Sepolia pool deployment; the protocol is unaudited.</p>
+            <p className="mt-1 text-[11px] leading-5 text-muted">Proofs are built in the browser and verified on-chain by both testnet pools. The protocol is unaudited: never use mainnet funds.</p>
           </div>
         </div>
         <div className="flex items-center gap-2 text-[10px] text-subtle">

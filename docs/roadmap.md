@@ -4,7 +4,7 @@ The task breakdown of ZKross for the Stellar Instawards sprint (December 1 to 30
 
 Last updated: 2026-12-11.
 
-Crunch mode starts 2026-12-27; merge freeze 2026-12-30 18:00 Europe/Paris (see `CLAUDE.md`). Anything not done by the crunch is cut or reduced. Deliverable 3 is optional in the statement of work: cut it before cutting M1 or M2.
+The sprint ends 2026-12-30. Deliverable 3 is optional in the statement of work: cut it before cutting M1 or M2.
 
 States: ⬜ to do, 🔄 in progress, ✅ done, ✂️ cut.
 
@@ -22,6 +22,7 @@ States: ⬜ to do, 🔄 in progress, ✅ done, ✂️ cut.
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
 | 0.1 | Agent rules, hooks, CI with secret scan, roadmap | repo | — | `chore/repo-setup` | `CLAUDE.md`, `docs/agents/`, `.githooks/`, `.github/workflows/ci.yml`, `.gitleaks.toml`, `.gitleaksignore`, `docs/roadmap.md` | PR merged with `ci` green (#1) | ✅ |
+| 0.2 | Align the repository with the owner's project conventions: hackathon files moved to `docs/`, dead scaffolds removed, README, `CLAUDE.md`, `.editorconfig`, `scripts/ci.sh` | repo | 0.1 | `chore/repo-project-setup` | `README.md`, `CLAUDE.md`, `docs/`, `scripts/ci.sh`, `.editorconfig`, `package.json` | PR merged with `ci` green | ✅ |
 
 ## M1 — Persistent indexer (`feature/indexer`)
 
@@ -83,6 +84,7 @@ The project outlived the hackathon: each part of the repository is brought to th
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
 | C.2 | Code-quality pass on the bridge services and the indexer: comments, dead code, duplicated logic, tests, a typecheck for `services/bridge` | services | — | `refactor/cleanup-services` | `services/bridge/`, `services/indexer/` | Both services typecheck and pass their tests; no behavior change | ✅ |
+| C.3 | Code-quality pass on the web app: comments, dead code, duplicated logic, stale copy, tests, README | apps | — | `refactor/cleanup-frontend` | `apps/frontend/` | Lint, typecheck, tests and build pass; no behavior change beyond the fixes listed in the PR | ✅ |
 | C.5 | Code-quality pass on the Ethereum contracts: NatSpec, template leftovers, formatting and lint config, test gaps, README; contract changes listed for the next redeploy, not made | contracts | — | `refactor/cleanup-ethereum` | `contracts/ethereum/` | `forge fmt --check` and `forge test` pass; deployed bytecode unchanged apart from the metadata hash | ✅ |
 
 ## Later

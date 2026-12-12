@@ -1,5 +1,7 @@
 // The browser prover: zkross-prover's builders, hashes and Groth16 prover in
 // a Web Worker, with the same JSON requests as the CLI the scripts use.
+import { protocol } from '../config'
+import { hex32 } from '../hex'
 import type {
   BridgeInRequest,
   BridgeMessageRequest,
@@ -14,14 +16,11 @@ import type {
   ProverOp,
   Proved,
   TransactRequest,
-  PrivateTransactRequest,
   WorkerResponse,
 } from './types'
 
 /** The BN254 scalar field size. */
 export const R = 21888242871839275222246405745257275088548364400416034343698204186575808495617n
-
-export const hex32 = (value: bigint): Hex => `0x${value.toString(16).padStart(64, '0')}`
 
 /** A random field element (blindings, salts, claim secrets). */
 export function randomField(): Hex {
@@ -63,8 +62,8 @@ function call(op: ProverOp, ...args: string[]): Promise<string> {
 const json = async <T>(op: ProverOp, ...args: string[]): Promise<T> =>
   JSON.parse(await call(op, ...args)) as T
 
+/** The prover operations, each run in the worker; field values are 0x-hex. */
 export const prover = {
-  buildPrivateTransact: (req: PrivateTransactRequest) => json<BuiltTransact>('buildPrivateTransact', JSON.stringify(req)),
   buildTransact: (req: TransactRequest) => json<BuiltTransact>('buildTransact', JSON.stringify(req)),
   buildBridgeOut: (req: BridgeOutRequest) => json<BuiltBridgeOut>('buildBridgeOut', JSON.stringify(req)),
   buildBridgeIn: (req: BridgeInRequest) => json<BuiltBridgeIn>('buildBridgeIn', JSON.stringify(req)),
@@ -74,7 +73,7 @@ export const prover = {
   commitment: async (amount: bigint, pk: Hex, blinding: Hex) =>
     (await json<{ commitment: Hex }>('commitment', amount.toString(), pk, blinding)).commitment,
   treeRoot: async (leaves: Hex[]) =>
-    (await json<{ root: Hex }>('treeRoot', JSON.stringify({ levels: 20, leaves }))).root,
+    (await json<{ root: Hex }>('treeRoot', JSON.stringify({ levels: protocol.levels, leaves }))).root,
   /** Admin page only: D for a pasted view key (kept in memory by the page). */
   adminKey: (dPriv: string) => json<{ x: Hex; y: Hex }>('adminKey', dPriv),
   /** Admin page only: GVK decryption; `commitment` is recomputed from the plaintext. */
@@ -82,7 +81,7 @@ export const prover = {
     json<{ notes: DecryptedNote[] }>('decrypt', JSON.stringify({ d_priv: dPriv, ciphertexts })),
   /** The X25519 note-delivery key pair of an identity, from its wallet's key signature. */
   encryptionKey: (signature: Hex) => json<{ sk: Hex; pk: Hex }>('encryptionKey', signature),
-  /** X25519-XSalsa20-Poly1305 to `pk`, as SPP's note delivery (SPEC.md A, B10). */
+  /** X25519-XSalsa20-Poly1305 to `pk`, as SPP's note delivery (docs/spec.md A, B10). */
   encryptTo: async (pk: Hex, plaintext: Hex) => (await json<{ ciphertext: Hex }>('encryptTo', pk, plaintext)).ciphertext,
   /** The plaintext, or null when `data` is not addressed to `sk`. */
   decryptFrom: async (sk: Hex, data: Hex) => (await json<{ plaintext: Hex | null }>('decryptFrom', sk, data)).plaintext,

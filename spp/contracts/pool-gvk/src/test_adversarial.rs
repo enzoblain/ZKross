@@ -1182,7 +1182,7 @@ fn bytes32(env: &Env, s: &str) -> BytesN<32> {
     BytesN::from_array(env, &hex32(s.trim_start_matches("0x")))
 }
 
-/// `bridge_out` arguments from a proof and its 46 public signals (SPEC.md B8).
+/// `bridge_out` arguments from a proof and its 46 public signals (docs/spec.md B8).
 fn real_out(env: &Env, proof: &[u8; 256], s: &[&str; 46]) -> BridgeOutProof {
     BridgeOutProof {
         proof: proof_of(env, proof),

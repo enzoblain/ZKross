@@ -19,6 +19,7 @@ type SepoliaPool = { pool: Address; token: Address; deployBlock: number }
 // Filled by scripts/testnet/deploy-sepolia.sh; absent until the pool exists.
 const sepoliaPool = (deployments.sepolia as { zkross?: SepoliaPool }).zkross
 
+/** Stellar testnet endpoints, pool and USDC, from deployments.json. */
 export const stellarConfig = {
   passphrase: STELLAR_TESTNET_PASSPHRASE,
   rpcUrl: deployments.stellarTestnet.rpcUrl,
@@ -34,6 +35,7 @@ export const stellarConfig = {
   },
 }
 
+/** Sepolia endpoints, pool and USDC, from deployments.json; `pool` is undefined until deployed. */
 export const sepoliaConfig = {
   chainId: BigInt(SEPOLIA_CHAIN_ID),
   chainIdHex: `0x${SEPOLIA_CHAIN_ID.toString(16)}`,
@@ -60,7 +62,10 @@ export const indexerUrl = (
   (import.meta.env.VITE_INDEXER_URL as string | undefined)?.trim() || (import.meta.env.DEV ? 'http://127.0.0.1:8790' : 'off')
 ).replace(/\/$/, '')
 
-/** SPEC.md B1, B2, B5, B6. */
+/** The relayer's base URL (services/bridge, `npm run service`). */
+export const relayerUrl = ((import.meta.env.VITE_RELAYER_URL as string | undefined) ?? 'http://127.0.0.1:8788').replace(/\/$/, '')
+
+/** docs/spec.md B1, B2, B5, B6. */
 export const protocol = {
   assetId: 1n,
   levels: 20,
@@ -74,14 +79,18 @@ export const protocol = {
   deadlineHours: 6n,
 }
 
+/** The chain id a bridge message names for `network` (docs/spec.md B2). */
 export const chainId = (network: NetworkId) =>
   network === 'stellar' ? stellarConfig.chainId : sepoliaConfig.chainId
 
+/** The pool contract on `network`, if deployed. */
 export const poolAddress = (network: NetworkId) =>
   network === 'stellar' ? stellarConfig.pool : sepoliaConfig.pool
 
+/** Whether deployments.json records the pool on `network`. */
 export const isDeployed = (network: NetworkId) => Boolean(poolAddress(network))
 
+/** Block explorer links for transactions and addresses. */
 export const explorer = {
   tx: (network: NetworkId, hash: string) =>
     network === 'stellar'

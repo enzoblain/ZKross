@@ -31,11 +31,11 @@ import {
 } from '../lib/admin-ledger'
 import { formatMessage, formatNote } from '../lib/amounts'
 import { explorer, isDeployed } from '../lib/config'
+import { hex32 } from '../lib/hex'
 import { type NetworkId, networkMeta } from '../lib/networks'
 import { pools } from '../lib/pools'
-import { cn } from '../lib/utils'
-import { truncateAddress } from '../lib/wallet-adapters'
-import { hex32, prover } from '../lib/zk/prover'
+import { cn, truncateAddress } from '../lib/utils'
+import { prover } from '../lib/zk/prover'
 
 const kindLabel: Record<TxKind, string> = {
   deposit: 'Deposit',
@@ -126,7 +126,7 @@ function AdminDetails({ row, hoveredLink, onHoverLink }: { row: AdminTx; hovered
 async function fetchPublicData() {
   const [{ txs, sources }, stellarUsdc, ethereumUsdc] = await Promise.all([
     loadLedger(),
-    pools.stellar.poolUsdcBalance().catch(() => null),
+    isDeployed('stellar') ? pools.stellar.poolUsdcBalance().catch(() => null) : Promise.resolve(null),
     isDeployed('ethereum') ? pools.ethereum.poolUsdcBalance().catch(() => null) : Promise.resolve(null),
   ])
   return { txs, sources, poolUsdc: { stellar: stellarUsdc, ethereum: ethereumUsdc } as Record<NetworkId, bigint | null> }
@@ -135,7 +135,7 @@ async function fetchPublicData() {
 function LedgerRow({ row, showAdmin, hoveredLink, onHoverLink }: { row: AdminTx; showAdmin: boolean; hoveredLink: string | null; onHoverLink: (id: string | null) => void }) {
   return (
     <article
-        id={`tx-${row.tx.hash}`}
+      id={`tx-${row.tx.hash}`}
       className={cn('grid gap-3 p-5 sm:grid-cols-[150px_1fr_auto] sm:px-7', showAdmin && row.linkId && 'border-l-2', showAdmin && row.linkId && (hoveredLink === row.linkId ? 'border-l-accent bg-accent/[0.04]' : 'border-l-accent/30'))}
     >
       <div className="flex items-start gap-3">

@@ -85,7 +85,7 @@ function AppShell({
             type="button"
             className="focus-ring rounded-lg px-1 py-2"
             onClick={() => onNavigate('landing')}
-            aria-label="Zkross home"
+            aria-label="ZKross home"
           >
             <BrandMark />
           </button>

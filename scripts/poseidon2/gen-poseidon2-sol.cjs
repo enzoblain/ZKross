@@ -77,7 +77,7 @@ pragma solidity ^0.8.24;
 
 /// @title Poseidon2 over BN254, matching Stellar Private Payments (SPP).
 /// @notice A port of SPP's \`soroban_utils::poseidon2\` (pinned SPP commit in
-/// VERSIONS.md): the Poseidon2 permutation with d = 5, 8 full rounds and 56
+/// docs/versions.md): the Poseidon2 permutation with d = 5, 8 full rounds and 56
 /// partial rounds, and SPP's round constants for t = 2 and t = 3. Checked
 /// against vectors taken from SPP's Soroban code and its off-chain
 /// \`taceo_poseidon2\` (test/Poseidon2.t.sol). The hash functions are

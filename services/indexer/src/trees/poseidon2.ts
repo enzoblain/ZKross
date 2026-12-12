@@ -1,5 +1,5 @@
 // SPP's Poseidon2 Merkle node hash (`soroban_utils::poseidon2_compress`,
-// SPEC.md A: `compress(l, r) = perm_t2(l, r)[0] + l`) and the tree's zero
+// docs/spec.md A: `compress(l, r) = perm_t2(l, r)[0] + l`) and the tree's zero
 // hashes, in TypeScript. The round constants and zero hashes are read from
 // the vector file the Solidity port is generated from
 // (contracts/ethereum/test/fixtures/spp/poseidon2_vectors.json, taken out of

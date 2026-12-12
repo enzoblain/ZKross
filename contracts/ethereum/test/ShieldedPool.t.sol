@@ -25,7 +25,7 @@ contract ShieldedPoolHarness is ShieldedPool {
 }
 
 /// Port of SPP's `contracts/pool-gvk/src/test.rs` (pinned SPP commit in
-/// VERSIONS.md), test for test, minus the ASP tests (open policy only) and the
+/// docs/versions.md), test for test, minus the ASP tests (open policy only) and the
 /// Soroban storage-layout and TTL tests, which have no EVM equivalent.
 ///
 /// SPP's tests use a real verifier that always refuses (its compiled-in key
@@ -40,7 +40,7 @@ abstract contract PoolTestBase is Test {
     uint32 constant TRACEABLE = 2;
     string constant KDF_DOMAIN = "tests";
 
-    /// SPEC.md B2: chain_id of Stellar testnet.
+    /// docs/spec.md B2: chain_id of Stellar testnet.
     uint256 constant STELLAR_TESTNET = 33353711811639397682;
     /// Throwaway attester key for tests (never funded).
     uint256 constant ATTESTER_KEY = 0xA77E57;
@@ -724,7 +724,7 @@ contract ShieldedPoolTest is PoolTestBase {
     }
 
     /// A withdrawal larger than the pool's balance fails and changes nothing
-    /// (ours: the solvency must-fail case from PLAN.md).
+    /// (ours: the solvency must-fail case from docs/history/hackathon/plan.md).
     function test_transactRefusesAWithdrawalLargerThanThePoolBalance() public {
         ShieldedPool pool = _openPool();
         token.mint(address(pool), 10);
@@ -853,7 +853,8 @@ contract ShieldedPoolTest is PoolTestBase {
         }
     }
 
-    /// A relayer changing the recipient breaks the ext hash (PLAN.md must-fail).
+    /// A relayer changing the recipient breaks the ext hash (must-fail case of
+    /// docs/history/hackathon/plan.md).
     function test_transactRefusesAChangedRecipient() public {
         ShieldedPool pool = _openPool();
         token.mint(address(pool), 1000);

@@ -3,24 +3,13 @@ import { isAddress } from 'viem'
 
 export type NetworkId = 'stellar' | 'ethereum'
 
+/** A wallet connected on its expected testnet (wallet-adapters.ts refuses any other). */
 export type WalletConnection = {
   network: NetworkId
   address: string
-  provider: string
-  networkLabel: string
-  isExpectedNetwork: boolean
-  mode: 'injected'
 }
 
-export type ProgressState = 'idle' | 'active' | 'complete' | 'failed'
-
-export type TransferProgressStep = {
-  id: string
-  label: string
-  description: string
-  status: ProgressState
-}
-
+/** Display names of each chain, its token and its wallet. */
 export const networkMeta: Record<
   NetworkId,
   { name: string; shortName: string; token: string; wallet: string }
@@ -39,6 +28,7 @@ export const networkMeta: Record<
   },
 }
 
+/** The other chain of the bridge. */
 export const otherNetwork = (network: NetworkId): NetworkId =>
   network === 'ethereum' ? 'stellar' : 'ethereum'
 
