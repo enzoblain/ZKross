@@ -9,10 +9,9 @@ import * as eth from './eth'
 import { type IndexedCiphertext, type IndexedTransaction, indexedTransactions, IndexerUnavailable } from './indexer'
 import { type NetworkId, otherNetwork } from './networks'
 import * as stellar from './stellar'
-import { hex32 } from './zk/prover'
-import type { BridgeMessageRequest, DecryptedNote, GvkCiphertextHex, Hex } from './zk/types'
+import { hex32 } from './hex'
+import type { BridgeMessageRequest, DecryptedNote, GvkCiphertext, GvkCiphertextHex, Hex } from './zk/types'
 
-export type Ciphertext = { r: { x: bigint; y: bigint }; c1: bigint; c2: bigint; c3: bigint }
 
 export type TxKind =
   | 'deposit'
@@ -36,9 +35,9 @@ export type LedgerTx = {
   publicAmount: bigint
   /** The account on the other side of the pool's USDC movement, if any. */
   counterparty?: string
-  commitments: { index: number; commitment: bigint; ct: Ciphertext | null }[]
-  nullifiers: { nullifier: bigint; ct: Ciphertext | null }[]
-  bridgeOut?: { message: bigint; deadline: bigint; refundCommitment: bigint; ct: Ciphertext; refundCt: Ciphertext }
+  commitments: { index: number; commitment: bigint; ct: GvkCiphertext | null }[]
+  nullifiers: { nullifier: bigint; ct: GvkCiphertext | null }[]
+  bridgeOut?: { message: bigint; deadline: bigint; refundCommitment: bigint; ct: GvkCiphertext; refundCt: GvkCiphertext }
   claimNullifier?: bigint
   /** The bridge message a refund or finalize settles. */
   settles?: bigint
@@ -81,14 +80,14 @@ export type AdminZk = {
 
 const big = (v: unknown) => BigInt(v as bigint)
 
-function ciphertext(v: unknown): Ciphertext | null {
+function ciphertext(v: unknown): GvkCiphertext | null {
   const c = v as { r?: { x: unknown; y: unknown }; c1: unknown; c2: unknown; c3: unknown } | null | undefined
   if (!c?.r) return null
   const out = { r: { x: big(c.r.x), y: big(c.r.y) }, c1: big(c.c1), c2: big(c.c2), c3: big(c.c3) }
   return out.r.x === 0n && out.r.y === 0n ? null : out
 }
 
-const toHexCt = (c: Ciphertext): GvkCiphertextHex => ({
+const toHexCt = (c: GvkCiphertext): GvkCiphertextHex => ({
   rx: hex32(c.r.x),
   ry: hex32(c.r.y),
   c1: hex32(c.c1),
@@ -215,7 +214,7 @@ async function inBatches<T, R>(items: T[], f: (item: T) => Promise<R>, size = 6)
   return out
 }
 
-const indexedCiphertext = (c: IndexedCiphertext | null | undefined): Ciphertext | null =>
+const indexedCiphertext = (c: IndexedCiphertext | null | undefined): GvkCiphertext | null =>
   c ? ciphertext({ r: { x: c.rx, y: c.ry }, c1: c.c1, c2: c.c2, c3: c.c3 }) : null
 
 /** Ledger transactions from the indexer's transactions (docs/indexer.md, `/v1/:chain/transactions`). */
@@ -310,7 +309,7 @@ export async function loadLedger(): Promise<Ledger> {
 }
 
 /** Decrypts every ciphertext in one call, falling back to one by one. */
-async function decryptAll(zk: AdminZk, dPriv: string, cts: Ciphertext[]): Promise<(DecryptedNote | null)[]> {
+async function decryptAll(zk: AdminZk, dPriv: string, cts: GvkCiphertext[]): Promise<(DecryptedNote | null)[]> {
   if (cts.length === 0) return []
   try {
     return (await zk.decrypt(dPriv, cts.map(toHexCt))).notes
@@ -329,8 +328,8 @@ const note = (n: DecryptedNote | null, expected?: bigint): AdminNote | null =>
 
 /** The admin's view: decrypted notes, checks, and bridge_out ↔ bridge_in links. */
 export async function decryptLedger(txs: LedgerTx[], dPriv: string, zk: AdminZk): Promise<AdminTx[]> {
-  const cts: Ciphertext[] = []
-  const slot = (c: Ciphertext | null) => (c ? cts.push(c) - 1 : -1)
+  const cts: GvkCiphertext[] = []
+  const slot = (c: GvkCiphertext | null) => (c ? cts.push(c) - 1 : -1)
   const plan = txs.map((tx) => ({
     outputs: tx.commitments.map((c) => slot(c.ct)),
     inputs: tx.nullifiers.map((n) => slot(n.ct)),

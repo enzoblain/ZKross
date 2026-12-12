@@ -8,17 +8,15 @@
 // needs more than two (a proof spends at most two). Each operation saves what it
 // creates before sending, so `runMovement` resumes after a reload.
 import { formatNote } from './amounts'
-import { dummy, mergeNotes, resumeDeposit, salts, selectNotes, settleNotes } from './bridge-flow'
+import { assertStellarRecipient, depositNote, dummy, inputNote, mergeNotes, resumeDeposit, salts, selectNotes, settleNotes } from './bridge-flow'
 import { protocol } from './config'
 import { type IdentityWallet, noteKey } from './keys'
 import { type NetworkId, networkMeta } from './networks'
 import { sealOutputs } from './note-delivery'
 import { pools } from './pools'
-import * as stellar from './stellar'
 import * as store from './store'
 import type { Movement, Note, PendingNote } from './store'
 import { fieldNeg, prover, randomField } from './zk/prover'
-import type { InNote, OutNote } from './zk/types'
 
 type NewMovement = {
   kind: Movement['kind']
@@ -30,6 +28,7 @@ type NewMovement = {
   identity: IdentityWallet
 }
 
+/** Records a new deposit or withdrawal in this browser; `runMovement` then carries it out. */
 export function createMovement(input: NewMovement): Movement {
   if (input.amount <= 0n) throw new Error('Enter an amount above zero.')
   const m: Movement = {
@@ -65,46 +64,20 @@ export async function runMovement(m: Movement, update: (message: string) => void
 }
 
 async function deposit(m: Movement, update: (message: string) => void) {
-  const pool = pools[m.network]
-  const amount = BigInt(m.amount)
   if (await resumeDeposit(m.network, m.note, m.txs.transact, m.depositUnseen, () => save(m, { depositUnseen: true }))) return
   const key = await noteKey(m.identity.network, m.identity.address)
-  const balance = await pool.usdcBalance(m.account)
-  if (balance === null || balance < amount) {
-    throw new Error(`Your ${networkMeta[m.network].shortName} wallet needs ${formatNote(m.network, amount)} public USDC to deposit.`)
-  }
-  const blinding = randomField()
-  const note: PendingNote = {
-    network: m.network,
-    pk: key.pk,
-    amount: amount.toString(),
-    blinding,
-    commitment: await prover.commitment(amount, key.pk, blinding),
-  }
-  store.watchNote(note)
-  save(m, { note, depositUnseen: undefined })
-  update('Building the deposit proof in your browser…')
-  const outputs = [
-    { pk: key.pk, amount: amount.toString(), blinding },
-    { pk: key.pk, amount: '0', blinding: randomField() },
-  ] as [OutNote, OutNote]
-  const enc = await sealOutputs(key.encPk, outputs)
-  const built = await prover.buildTransact({
-    levels: protocol.levels,
-    leaves: await pool.noteLeaves(),
-    d: await pool.adminViewKey(),
-    ext_data_hash: await pool.transactExtHash(m.account, amount, enc),
-    public_amount: amount.toString(),
-    inputs: [dummy(), dummy()],
-    outputs,
-    in_salts: salts(),
-    out_salts: salts(),
-  })
-  const proof = await prover.prove(built)
-  update(`Confirm the deposit in ${networkMeta[m.network].wallet}…`)
-  const sent = await pool.transact(m.account, proof, m.account, amount, enc, (hash) => save(m, { txs: { ...m.txs, approve: hash } }))
-  save(m, { txs: { ...m.txs, transact: sent.hash } })
-  if (!(await settleNotes(m.network, [note]))) throw new Error('The deposit landed but its note is not indexed yet; retry shortly.')
+  await depositNote(
+    m.network,
+    key,
+    m.account,
+    BigInt(m.amount),
+    {
+      note: (note) => save(m, { note, depositUnseen: undefined }),
+      approve: (hash) => save(m, { txs: { ...m.txs, approve: hash } }),
+      sent: (hash) => save(m, { txs: { ...m.txs, transact: hash } }),
+    },
+    update,
+  )
 }
 
 async function withdraw(m: Movement, update: (message: string) => void) {
@@ -118,13 +91,7 @@ async function withdraw(m: Movement, update: (message: string) => void) {
   }
   if (m.nullifier && (await pool.isSpent(m.nullifier))) return settle()
   const key = await noteKey(m.identity.network, m.identity.address)
-  if (m.network === 'stellar' && (await pool.usdcBalance(m.account)) === null) {
-    const state = await stellar.accountState(m.account)
-    if (state === 'missing') {
-      throw new Error('The Stellar recipient account does not exist yet: fund it (Friendbot on testnet) and add a USDC trustline, then retry.')
-    }
-    throw new Error('The Stellar recipient has no USDC trustline: add one from that account, then retry.')
-  }
+  if (m.network === 'stellar') await assertStellarRecipient(m.account)
   // More than two notes needed: merge them first (bridge-flow.ts).
   if (!m.inputs) await mergeNotes(m.network, key, amount, update)
   // A retry spends the same notes as the first attempt, so a withdrawal that
@@ -142,7 +109,6 @@ async function withdraw(m: Movement, update: (message: string) => void) {
     const blinding = randomField()
     change.push({ network: m.network, pk: key.pk, amount: value.toString(), blinding, commitment: await prover.commitment(value, key.pk, blinding) })
   }
-  const asInput = (n: Note): InNote => ({ leaf_index: n.leafIndex, sk: key.sk, amount: n.amount, blinding: n.blinding })
   update('Building the withdrawal proof in your browser…')
   const enc = await sealOutputs(key.encPk, change)
   const built = await prover.buildTransact({
@@ -151,7 +117,7 @@ async function withdraw(m: Movement, update: (message: string) => void) {
     d: await pool.adminViewKey(),
     ext_data_hash: await pool.transactExtHash(m.account, -amount, enc),
     public_amount: fieldNeg(amount),
-    inputs: [asInput(chosen[0]), chosen[1] ? asInput(chosen[1]) : dummy()],
+    inputs: [inputNote(key, chosen[0]), chosen[1] ? inputNote(key, chosen[1]) : dummy()],
     outputs: [
       { pk: key.pk, amount: change[0].amount, blinding: change[0].blinding },
       { pk: key.pk, amount: '0', blinding: change[1].blinding },

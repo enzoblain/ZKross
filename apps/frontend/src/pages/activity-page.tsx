@@ -15,13 +15,12 @@ import { NetworkMark, NetworkRouteMark } from '../components/network-logo'
 import { Button } from '../components/ui/button'
 import { useWallets } from '../components/wallet-context'
 import { formatMessage } from '../lib/amounts'
-import { runTransfer } from '../lib/bridge-flow'
+import { canResume, runTransfer } from '../lib/bridge-flow'
 import { explorer, isDeployed } from '../lib/config'
 import { networkMeta } from '../lib/networks'
 import * as store from '../lib/store'
 import type { Transfer, TransferStatus } from '../lib/store'
-import { cn } from '../lib/utils'
-import { truncateAddress } from '../lib/wallet-adapters'
+import { cn, truncateAddress } from '../lib/utils'
 
 const statusCopy: Record<TransferStatus, { label: string; tone: string }> = {
   created: { label: 'Created', tone: 'text-muted' },
@@ -34,6 +33,7 @@ const statusCopy: Record<TransferStatus, { label: string; tone: string }> = {
   refunded: { label: 'Refunded', tone: 'text-warning' },
 }
 
+/** The chain a recorded transaction was sent on. */
 const txNetwork = (transfer: Transfer, key: keyof Transfer['txs']) =>
   key === 'approve' || key === 'deposit' || key === 'bridgeOut' ? transfer.from : transfer.to
 
@@ -67,13 +67,6 @@ function ActivityPage() {
     setExported(true)
   }
 
-  const canResume = (transfer: Transfer) =>
-    !store.isFinished(transfer) &&
-    wallets[transfer.identity.network]?.address === transfer.identity.address &&
-    (!transfer.sender || wallets[transfer.from]?.address === transfer.sender) &&
-    isDeployed(transfer.from) &&
-    isDeployed(transfer.to)
-
   const resume = async (transfer: Transfer) => {
     setRunningId(transfer.id)
     setResumeError('')
@@ -104,7 +97,7 @@ function ActivityPage() {
 
       <div className="mt-8 flex items-start gap-3 rounded-2xl border border-warning/20 bg-warning/[0.045] p-4 text-[11px] leading-5 text-muted">
         <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-        <p><strong className="text-foreground">Keep a backup.</strong> Until encrypted note delivery and recovery are implemented, clearing this site’s data can remove the blindings and claim secrets required to use unspent notes. The backup contains sensitive records but no wallet spending key.</p>
+        <p><strong className="text-foreground">Keep a backup of older notes.</strong> New notes are published on-chain encrypted to your key, and the Balance page recovers them in any browser. Without the indexer, recovery reads only the last 7 days of Stellar history, so a backup still helps for older notes. It contains note blindings and claim secrets but no wallet spending key.</p>
       </div>
       {exported && <p role="status" className="mt-3 flex items-center gap-2 text-[10px] text-success"><CheckCircle2 aria-hidden="true" className="size-3.5" />Backup downloaded</p>}
 
@@ -125,14 +118,14 @@ function ActivityPage() {
             {transfers.map((transfer) => {
               // Records from before the identity wallet are shown, never resumed.
               const status = store.isLegacy(transfer) ? { label: 'Old record · not resumable', tone: 'text-subtle' } : statusCopy[transfer.status]
-              const resumable = canResume(transfer)
+              const resumable = canResume(transfer, wallets)
               const isRunning = runningId === transfer.id
               return (
                 <article key={transfer.id} className="p-5 sm:p-7">
                   <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
                     <div className="flex min-w-0 items-start gap-4">
                       <div className="flex items-center gap-2"><NetworkMark network={transfer.from} className="size-9 rounded-xl" /><ArrowRight aria-hidden="true" className="size-3.5 text-subtle" /><NetworkMark network={transfer.to} className="size-9 rounded-xl" /></div>
-                      <div className="min-w-0"><p className="text-sm font-semibold">{formatMessage(BigInt(transfer.amount))} USDC</p><p className="mt-1 text-[10px] text-subtle">{networkMeta[transfer.from].shortName} → {networkMeta[transfer.to].shortName} · {new Date(transfer.createdAt).toLocaleString()}</p><p className="mt-2 truncate font-mono text-[10px] text-muted">To {truncateAddress(transfer.recipient)}</p></div>
+                      <div className="min-w-0"><p className="text-sm font-semibold">{formatMessage(BigInt(transfer.amount))} USDC</p><p className="mt-1 text-[10px] text-subtle">{networkMeta[transfer.from].shortName} → {networkMeta[transfer.to].shortName} · {new Date(transfer.createdAt).toLocaleString()}</p><p className="mt-2 truncate font-mono text-[10px] text-muted">{transfer.keepPrivate || !transfer.recipient ? 'Kept in the private balance' : `To ${truncateAddress(transfer.recipient)}`}</p></div>
                     </div>
                     <div className="flex items-center gap-3 sm:flex-col sm:items-end"><span className={cn('rounded-full border border-border bg-background px-2.5 py-1 text-[9px] font-semibold uppercase tracking-[0.1em]', status.tone)}>{status.label}</span>{transfer.error && <span className="max-w-xs text-[10px] text-danger sm:text-right">{transfer.error}</span>}</div>
                   </div>
@@ -142,7 +135,7 @@ function ActivityPage() {
                       <a key={`${key}:${hash}`} href={explorer.tx(txNetwork(transfer, key), hash)} target="_blank" rel="noreferrer" className="focus-ring inline-flex items-center gap-1.5 rounded-lg border border-border bg-background/45 px-2.5 py-1.5 text-[10px] font-medium text-accent hover:border-accent/30">{txLabel[key]} · {truncateAddress(hash)}<ExternalLink aria-hidden="true" className="size-3" /></a>
                     ))}
                     {!store.isFinished(transfer) && (
-                      <Button variant="secondary" size="sm" className="ml-auto" disabled={!resumable || Boolean(runningId)} onClick={() => void resume(transfer)}>{isRunning ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : <Play aria-hidden="true" />}{!isDeployed(transfer.from) || !isDeployed(transfer.to) ? 'Awaiting Sepolia pool' : !resumable ? 'Connect your identity wallet' : 'Resume'}</Button>
+                      <Button variant="secondary" size="sm" className="ml-auto" disabled={!resumable || Boolean(runningId)} onClick={() => void resume(transfer)}>{isRunning ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : <Play aria-hidden="true" />}{!isDeployed(transfer.from) || !isDeployed(transfer.to) ? 'Pool not deployed' : !resumable ? 'Connect your identity wallet' : 'Resume'}</Button>
                     )}
                   </div>
                 </article>

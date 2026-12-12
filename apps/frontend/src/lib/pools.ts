@@ -4,7 +4,9 @@
 // into the transaction.
 import type { Address } from 'viem'
 
+import { stellarConfig } from './config'
 import * as eth from './eth'
+import { bytesToHex, hex32, hexToBytes } from './hex'
 import { type IndexedHistory, indexedHistory, IndexerUnavailable } from './indexer'
 import { relay } from './relayer'
 import type { NetworkId } from './networks'
@@ -13,7 +15,6 @@ import {
   ethBridgeInProof,
   ethBridgeOutProof,
   ethTransactProof,
-  hexBytes,
   stellarBridgeInProof,
   stellarBridgeOutProof,
   stellarTransactProof,
@@ -81,12 +82,15 @@ export async function readHistory(fromIndexer: () => Promise<IndexedHistory>, fr
   }
 }
 
+/** One chain's pool, as the flows use it. */
 export type Pool = {
   network: NetworkId
   /** The admin's Global View Key `D`, read from the pool (never from the user). */
   adminViewKey(): Promise<[Hex, Hex]>
   admin(): Promise<string>
+  /** Note-tree leaves in index order. */
   noteLeaves(): Promise<Hex[]>
+  /** Outbox leaves (pairs (C, 0), docs/spec.md B6) in index order. */
   outboxLeaves(): Promise<Hex[]>
   isKnownRemoteRoot(root: Hex): Promise<boolean>
   isClaimed(claimNullifier: Hex): Promise<boolean>
@@ -96,15 +100,15 @@ export type Pool = {
   transactExtHash(recipient: string, extAmount: bigint, enc: Payloads): Promise<Hex>
   bridgeOutExtHash(enc: BridgeOutPayloads): Promise<Hex>
   bridgeInExtHash(enc: Payloads): Promise<Hex>
-  /** Deposits first approve the pool on Ethereum (`onApprove` gets that hash). */
-  /** Deposits (extAmount > 0) always come from the wallet; `via` applies to the rest. */
+  /**
+   * Deposits (extAmount > 0) always come from the wallet and, on Ethereum,
+   * first approve the pool (`onApprove` gets that hash); `via` applies to the rest.
+   */
   transact(account: string, proof: Proved, recipient: string, extAmount: bigint, enc: Payloads, onApprove?: (hash: string) => void, via?: Via): Promise<Sent>
   bridgeOut(account: string, proof: Proved, enc: BridgeOutPayloads, via?: Via): Promise<Sent>
   bridgeIn(account: string, proof: Proved, enc: Payloads, via?: Via): Promise<Sent>
   /** Every note with its encrypted output, for recovery. */
   publishedNotes(): Promise<PublishedNote[]>
-  /** Every bridge out with its encrypted payloads, for recovery. */
-  publishedBridgeOuts(): Promise<PublishedBridgeOut[]>
   /** Both lists from the indexer when it is fit to read, else from RPC alone. */
   publishedHistory(): Promise<History>
   /** Public USDC of an account, or null without a Stellar trustline. */
@@ -116,11 +120,11 @@ export type Pool = {
 
 const ethExt = (enc: Payloads) => ({ encryptedOutput0: enc.output0, encryptedOutput1: enc.output1 })
 const ethBridgeOutExt = (enc: BridgeOutPayloads) => ({ ...ethExt(enc), encryptedRefund: enc.refund, encryptedBridgeMessage: enc.message })
-const stellarExt = (enc: Payloads) => ({ encrypted_output0: hexBytes(enc.output0), encrypted_output1: hexBytes(enc.output1) })
+const stellarExt = (enc: Payloads) => ({ encrypted_output0: hexToBytes(enc.output0), encrypted_output1: hexToBytes(enc.output1) })
 const stellarBridgeOutExt = (enc: BridgeOutPayloads) => ({
   ...stellarExt(enc),
-  encrypted_refund: hexBytes(enc.refund),
-  encrypted_bridge_message: hexBytes(enc.message),
+  encrypted_refund: hexToBytes(enc.refund),
+  encrypted_bridge_message: hexToBytes(enc.message),
 })
 
 const ethTransactExt = (recipient: string, extAmount: bigint, enc: Payloads) => ({
@@ -143,7 +147,7 @@ const ethereumPool: Pool = {
   network: 'ethereum',
   async adminViewKey() {
     const d = await eth.readPool<{ x: bigint; y: bigint }>('getAdminViewKey')
-    return [stellar.hex32(d.x), stellar.hex32(d.y)]
+    return [hex32(d.x), hex32(d.y)]
   },
   admin: () => eth.readPool<string>('getAdmin'),
   noteLeaves: eth.noteLeaves,
@@ -176,7 +180,6 @@ const ethereumPool: Pool = {
       ? relay('ethereum', 'bridgeIn', { proof: ethBridgeInProof(proof), extData: ethExt(enc) })
       : eth.sendPool(account as Address, 'bridgeIn', [ethBridgeInProof(proof), ethExt(enc)]),
   publishedNotes: async () => (await ethereumHistory('notes')).notes,
-  publishedBridgeOuts: async () => (await ethereumHistory()).bridgeOuts,
   publishedHistory: () => ethereumHistory(),
   usdcBalance: (account) => eth.usdcBalance(account as Address),
   poolUsdcBalance: eth.poolUsdcBalance,
@@ -195,7 +198,7 @@ const stellarTransactExt = (recipient: string, extAmount: bigint, enc: Payloads)
 })
 
 const stellarHash = async (method: string, ext: object) =>
-  stellar.bytesHex(await stellar.viewPool<Uint8Array>(method, { ext_data: ext }))
+  bytesToHex(await stellar.viewPool<Uint8Array>(method, { ext_data: ext }))
 
 const stellarHistory = (wanted: Wanted = 'all') =>
   readHistory(
@@ -211,7 +214,7 @@ const stellarPool: Pool = {
   network: 'stellar',
   async adminViewKey() {
     const d = await stellar.viewPool<{ x: bigint; y: bigint }>('get_admin_view_key')
-    return [stellar.hex32(d.x), stellar.hex32(d.y)]
+    return [hex32(d.x), hex32(d.y)]
   },
   admin: () => stellar.viewPool<string>('get_admin'),
   noteLeaves: async () => stellar.noteLeaves(await stellar.poolEvents()),
@@ -225,13 +228,13 @@ const stellarPool: Pool = {
   },
   // SPP's deposits name the pool as recipient; withdrawals name the payee.
   transactExtHash: (recipient, extAmount, enc) =>
-    stellarHash('hash_ext_data', stellarTransactExt(extAmount > 0n ? stellar.poolId() : recipient, extAmount, enc)),
+    stellarHash('hash_ext_data', stellarTransactExt(extAmount > 0n ? stellarConfig.pool : recipient, extAmount, enc)),
   bridgeOutExtHash: (enc) => stellarHash('hash_bridge_out_ext_data', stellarBridgeOutExt(enc)),
   bridgeInExtHash: (enc) => stellarHash('hash_bridge_in_ext_data', stellarExt(enc)),
   transact: (account, proof, recipient, extAmount, enc, _onApprove, via = 'wallet') => {
     const args = {
       proof: stellarTransactProof(proof),
-      ext_data: stellarTransactExt(extAmount > 0n ? stellar.poolId() : recipient, extAmount, enc),
+      ext_data: stellarTransactExt(extAmount > 0n ? stellarConfig.pool : recipient, extAmount, enc),
     }
     return extAmount <= 0n && via === 'relayer'
       ? relay('stellar', 'transact', args)
@@ -246,7 +249,6 @@ const stellarPool: Pool = {
     return via === 'relayer' ? relay('stellar', 'bridge_in', args) : stellar.sendPool(account, 'bridge_in', { ...args, sender: account })
   },
   publishedNotes: async () => (await stellarHistory('notes')).notes,
-  publishedBridgeOuts: async () => (await stellarHistory()).bridgeOuts,
   publishedHistory: () => stellarHistory(),
   usdcBalance: stellar.usdcBalance,
   poolUsdcBalance: stellar.poolUsdcBalance,
@@ -254,4 +256,5 @@ const stellarPool: Pool = {
   addLiquidity: (account, amount) => stellar.sendPool(account, 'add_liquidity', { amount }),
 }
 
+/** The pool of each chain. */
 export const pools: Record<NetworkId, Pool> = { ethereum: ethereumPool, stellar: stellarPool }

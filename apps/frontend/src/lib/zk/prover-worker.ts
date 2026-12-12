@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 // Runs zkross-prover (prover/wasm) off the main thread. The wasm module and
 // the circuit files are served from public/zk, staged by
-// scripts/build/sync-frontend.sh; they are fetched once and kept in memory.
+// scripts/build/stage-zk.sh; they are fetched once and kept in memory.
 import type { ProverWasm, WorkerRequest, WorkerResponse } from './types'
 
 const base = `${import.meta.env.BASE_URL}zk/`
@@ -20,7 +20,7 @@ function file(name: string) {
   let entry = files.get(name)
   if (!entry) {
     entry = fetch(`${base}${name}`).then(async (response) => {
-      if (!response.ok) throw new Error(`${name} is missing: run scripts/build/sync-frontend.sh`)
+      if (!response.ok) throw new Error(`${name} is missing: run bash scripts/build/stage-zk.sh`)
       return new Uint8Array(await response.arrayBuffer())
     })
     files.set(name, entry)

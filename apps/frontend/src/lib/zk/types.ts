@@ -6,7 +6,6 @@ export type Hex = `0x${string}`
 export type ProverWasm = {
   default: (init: { module_or_path: string | URL | BufferSource }) => Promise<unknown>
   buildTransact: (req: string) => string
-  buildPrivateTransact: (req: string) => string
   buildBridgeOut: (req: string) => string
   buildBridgeIn: (req: string) => string
   prove: (req: string, pk: Uint8Array, graph: Uint8Array, r1cs: Uint8Array) => string
@@ -43,7 +42,6 @@ export type SpendRequest = {
 }
 
 export type TransactRequest = SpendRequest & { public_amount: string }
-export type PrivateTransactRequest = Omit<TransactRequest, 'd' | 'in_salts' | 'out_salts'> & { deposit_root?: Hex }
 
 export type BridgeOutRequest = SpendRequest & {
   amount: string
@@ -99,7 +97,9 @@ export type BuiltBridgeIn = Built & {
 /** A 256-byte proof (the EVM calldata words) and the public signals. */
 export type Proved = { proof: Hex; words: Hex[]; public_signals: Hex[] }
 
-/** A GVK ciphertext in zkross-prover's `decrypt` request form. */
+/** A Global View Key ciphertext as contract arguments and events carry it. */
+export type GvkCiphertext = { r: { x: bigint; y: bigint }; c1: bigint; c2: bigint; c3: bigint }
+/** A Global View Key ciphertext in zkross-prover's `decrypt` request form. */
 export type GvkCiphertextHex = { rx: Hex; ry: Hex; c1: Hex; c2: Hex; c3: Hex }
 export type DecryptedNote = { pk: Hex; amount: string; blinding: Hex; commitment: Hex }
 export type BridgeMessageRequest = {

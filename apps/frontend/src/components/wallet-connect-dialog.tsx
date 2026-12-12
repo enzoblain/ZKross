@@ -1,7 +1,7 @@
 import { CheckCircle2, ExternalLink, LoaderCircle, ShieldCheck, Unplug } from 'lucide-react'
 
 import { networkMeta, type NetworkId } from '../lib/networks'
-import { truncateAddress } from '../lib/wallet-adapters'
+import { truncateAddress } from '../lib/utils'
 import { NetworkMark } from './network-logo'
 import { Button } from './ui/button'
 import {
@@ -65,14 +65,14 @@ function WalletConnectDialog({
               Public address authorized
             </div>
             <p className="mt-3 break-all font-mono text-[11px] text-muted">{wallet.address}</p>
-            <p className="mt-2 text-[10px] text-subtle">{wallet.networkLabel}</p>
+            <p className="mt-2 text-[10px] text-subtle">{meta.name}</p>
           </div>
         ) : (
           <div className="rounded-2xl border border-border bg-background/45 p-4 text-[11px] leading-5 text-muted">
             <div className="flex items-start gap-3">
               <ShieldCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-accent" />
               <p>
-                Zkross requests the public account now. During a transfer, it asks the wallet
+                ZKross requests the public account now. During a transfer, it asks the wallet
                 to derive a note key and approve testnet transactions. It never asks for a seed phrase or private key.
               </p>
             </div>

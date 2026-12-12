@@ -12,12 +12,12 @@
 // balance does not cover; the bridge out also goes through the relayer, so
 // the user's wallets appear on-chain only for deposits.
 import { formatNote, toNoteAmount } from './amounts'
-import { chainId, poolAddress, protocol } from './config'
+import { chainId, isDeployed, poolAddress, protocol } from './config'
 import { type IdentityWallet, type NoteKey, noteKey } from './keys'
 import { sealBridge, sealNote, sealOutputs } from './note-delivery'
-import { findPublishedNote } from './recovery'
-import { type NetworkId, type ProgressState, type TransferProgressStep, networkMeta } from './networks'
+import { type NetworkId, networkMeta } from './networks'
 import { pools } from './pools'
+import { findPublishedNote } from './recovery'
 import * as stellar from './stellar'
 import * as store from './store'
 import type { Note, PendingNote, Transfer } from './store'
@@ -26,6 +26,17 @@ import type { Hex, InNote, OutNote } from './zk/types'
 
 export type FlowStepId = 'keys' | 'deposit' | 'bridgeOut' | 'root' | 'claim' | 'withdraw'
 
+export type ProgressState = 'idle' | 'active' | 'complete' | 'failed'
+
+/** One step of a transfer as the Bridge page shows it. */
+export type TransferProgressStep = {
+  id: FlowStepId
+  label: string
+  description: string
+  status: ProgressState
+}
+
+/** Reports a step's state, with an optional message replacing its description. */
 export type FlowUpdate = (step: FlowStepId, status: ProgressState, description?: string) => void
 
 const ORDER: FlowStepId[] = ['keys', 'deposit', 'bridgeOut', 'root', 'claim', 'withdraw']
@@ -42,6 +53,7 @@ const DONE: Record<Transfer['status'], number> = {
   refunded: 2,
 }
 
+/** The steps of a transfer from `from` to `to`, marked complete as far as `t` got. */
 export function createProgress(from: NetworkId, to: NetworkId, t?: Transfer): TransferProgressStep[] {
   const a = networkMeta[from].shortName
   const b = networkMeta[to].shortName
@@ -77,6 +89,7 @@ type NewTransfer = {
   keepPrivate?: boolean
 }
 
+/** Records a new transfer in this browser; `runTransfer` then carries it out. */
 export function createTransfer(input: NewTransfer): Transfer {
   if (input.amount <= 0n) throw new Error('Enter an amount above zero.')
   const t: Transfer = {
@@ -103,9 +116,16 @@ export function createTransfer(input: NewTransfer): Transfer {
 
 const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms))
 
+/** Fresh audit salts for a proof's two inputs or two outputs. */
 export const salts = (): [Hex, Hex] => [randomField(), randomField()]
 
+/** A zero-value input that fills an unused slot of a two-input proof. */
 export const dummy = (): InNote => ({ leaf_index: null, sk: randomField(), amount: '0', blinding: randomField() })
+
+/** A stored note as a proof input spent by `key`. */
+export const inputNote = (key: NoteKey, n: Note): InNote => ({ leaf_index: n.leafIndex, sk: key.sk, amount: n.amount, blinding: n.blinding })
+
+const sameLeaf = (leaf: Hex | undefined, commitment: Hex) => leaf !== undefined && BigInt(leaf) === BigInt(commitment)
 
 /** Finds pending notes in the pool tree (retrying while RPC catches up) and
  * stores them; watched deposit notes that have landed meanwhile join too. */
@@ -114,7 +134,7 @@ export async function settleNotes(network: NetworkId, pending: PendingNote[], tr
   for (let attempt = 0; attempt < tries; attempt++) {
     const leaves = await pools[network].noteLeaves()
     addLanded(network, leaves)
-    const found = wanted.map((n) => leaves.findIndex((l) => l !== undefined && BigInt(l) === BigInt(n.commitment)))
+    const found = wanted.map((n) => leaves.findIndex((l) => sameLeaf(l, n.commitment)))
     if (found.every((i) => i >= 0)) {
       wanted.forEach((n, k) => store.addNote({ ...n, leafIndex: found[k] }))
       return true
@@ -126,7 +146,7 @@ export async function settleNotes(network: NetworkId, pending: PendingNote[], tr
 
 function addLanded(network: NetworkId, leaves: Hex[]) {
   for (const n of store.watchedNotes(network)) {
-    const i = leaves.findIndex((l) => l !== undefined && BigInt(l) === BigInt(n.commitment))
+    const i = leaves.findIndex((l) => sameLeaf(l, n.commitment))
     if (i >= 0) store.addNote({ ...n, leafIndex: i })
   }
 }
@@ -151,13 +171,79 @@ export async function resumeDeposit(network: NetworkId, note: PendingNote | unde
   throw new Error('Your earlier deposit is not on chain yet. If your wallet sent it, it joins your private balance as soon as it lands. Check your wallet activity, then retry: a retry deposits again.')
 }
 
+/** Orders notes by amount, smallest first. */
+const byAmount = (x: Note, y: Note) => {
+  const a = BigInt(x.amount)
+  const b = BigInt(y.amount)
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
+/** What a deposit records as it goes, so a reload can resume it. */
+export type DepositRecorder = {
+  /** The new note, saved (and watched) before anything is sent. */
+  note: (note: PendingNote) => void
+  /** The ERC-20 approval sent first on Ethereum. */
+  approve: (hash: string) => void
+  /** The deposit transaction. */
+  sent: (hash: string) => void
+}
+
+/**
+ * Deposits `amount` public USDC from the wallet `account` into the pool on
+ * `network`, as one new note of `key`, and waits until the note is in the
+ * pool tree. `progress` gets messages for the user.
+ * @throws when the wallet lacks the USDC, a step fails, or the note is not
+ *   indexed in time (a retry then resumes through `resumeDeposit`).
+ */
+export async function depositNote(network: NetworkId, key: NoteKey, account: string, amount: bigint, record: DepositRecorder, progress: (message: string) => void) {
+  const pool = pools[network]
+  const balance = await pool.usdcBalance(account)
+  if (balance === null || balance < amount) {
+    throw new Error(`Your ${networkMeta[network].shortName} wallet needs ${formatNote(network, amount)} public USDC to deposit.`)
+  }
+  const blinding = randomField()
+  const note: PendingNote = { network, pk: key.pk, amount: amount.toString(), blinding, commitment: await prover.commitment(amount, key.pk, blinding) }
+  store.watchNote(note)
+  record.note(note)
+  progress('Building the deposit proof in your browser…')
+  const outputs = [
+    { pk: key.pk, amount: amount.toString(), blinding },
+    { pk: key.pk, amount: '0', blinding: randomField() },
+  ] as [OutNote, OutNote]
+  const enc = await sealOutputs(key.encPk, outputs)
+  const built = await prover.buildTransact({
+    levels: protocol.levels,
+    leaves: await pool.noteLeaves(),
+    d: await pool.adminViewKey(),
+    ext_data_hash: await pool.transactExtHash(account, amount, enc),
+    public_amount: amount.toString(),
+    inputs: [dummy(), dummy()],
+    outputs,
+    in_salts: salts(),
+    out_salts: salts(),
+  })
+  const proof = await prover.prove(built)
+  progress(`Confirm the deposit in ${networkMeta[network].wallet}…`)
+  const sent = await pool.transact(account, proof, account, amount, enc, record.approve)
+  record.sent(sent.hash)
+  if (!(await settleNotes(network, [note]))) throw new Error('The deposit landed but its note is not indexed yet; retry shortly.')
+}
+
+/**
+ * Checks that a Stellar withdrawal recipient can receive USDC.
+ * @throws with what the user must do when the account is missing or has no USDC trustline.
+ */
+export async function assertStellarRecipient(account: string) {
+  if ((await pools.stellar.usdcBalance(account)) !== null) return
+  if ((await stellar.accountState(account)) === 'missing') {
+    throw new Error('The Stellar recipient account does not exist yet: fund it (Friendbot on testnet) and add a USDC trustline, then retry.')
+  }
+  throw new Error('The Stellar recipient has no USDC trustline: add one from that account, then retry.')
+}
+
 /** Up to two unspent notes worth at least `amount` (fewest and smallest first). */
 export function selectNotes(available: Note[], amount: bigint): Note[] | null {
-  const sorted = available.slice().sort((x, y) => {
-    const a = BigInt(x.amount)
-    const b = BigInt(y.amount)
-    return a < b ? -1 : a > b ? 1 : 0
-  })
+  const sorted = available.slice().sort(byAmount)
   const single = sorted.find((n) => BigInt(n.amount) >= amount)
   if (single) return [single]
   const top = sorted.slice(-2)
@@ -176,7 +262,7 @@ export function selectNotes(available: Note[], amount: bigint): Note[] | null {
  * `amount`: [] when two already do, null when the balance is short. */
 function mergePlan(available: Note[], amount: bigint): Note[] | null {
   if (selectNotes(available, amount)) return []
-  const largest = available.slice().sort((x, y) => (BigInt(y.amount) > BigInt(x.amount) ? 1 : BigInt(y.amount) < BigInt(x.amount) ? -1 : 0))
+  const largest = available.slice().sort((x, y) => byAmount(y, x))
   const used: Note[] = []
   let sum = 0n
   for (const n of largest) {
@@ -225,7 +311,6 @@ async function merge(network: NetworkId, key: NoteKey, a: Note, b: Note) {
   const output: PendingNote = { network, pk: key.pk, amount: value.toString(), blinding, commitment: await prover.commitment(value, key.pk, blinding) }
   // No public amount: nothing is paid, so the pool itself is the recipient.
   const recipient = poolAddress(network)!
-  const asInput = (n: Note): InNote => ({ leaf_index: n.leafIndex, sk: key.sk, amount: n.amount, blinding: n.blinding })
   const outputs = [
     { pk: key.pk, amount: output.amount, blinding },
     { pk: key.pk, amount: '0', blinding: randomField() },
@@ -237,7 +322,7 @@ async function merge(network: NetworkId, key: NoteKey, a: Note, b: Note) {
     d: await pool.adminViewKey(),
     ext_data_hash: await pool.transactExtHash(recipient, 0n, enc),
     public_amount: '0',
-    inputs: [asInput(a), asInput(b)],
+    inputs: [inputNote(key, a), inputNote(key, b)],
     outputs,
     in_salts: salts(),
     out_salts: salts(),
@@ -269,6 +354,21 @@ function save(t: Transfer, patch: Partial<Transfer>) {
   store.putTransfer(t)
 }
 
+/**
+ * Whether `t` can be resumed with the connected `wallets`: it is not finished,
+ * both pools are deployed, its identity wallet is connected and, when it
+ * deposits from a wallet, that wallet too.
+ */
+export function canResume(t: Transfer, wallets: Partial<Record<NetworkId, { address: string }>>) {
+  return (
+    !store.isFinished(t) &&
+    isDeployed(t.from) &&
+    isDeployed(t.to) &&
+    wallets[t.identity.network]?.address === t.identity.address &&
+    (!t.sender || wallets[t.from]?.address === t.sender)
+  )
+}
+
 /** Runs (or resumes) a transfer to the end. */
 export async function runTransfer(t: Transfer, update: FlowUpdate) {
   const step = async (id: FlowStepId, f: () => Promise<void>) => {
@@ -278,7 +378,6 @@ export async function runTransfer(t: Transfer, update: FlowUpdate) {
       await f()
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      // Only the bridge out has a "send it myself" fallback.
       save(t, { error: message })
       update(id, 'failed', message)
       throw error
@@ -315,42 +414,18 @@ export async function runTransfer(t: Transfer, update: FlowUpdate) {
     if (!t.sender) {
       throw new Error(`Your private balance lacks ${formatNote(t.from, topUp)} USDC: connect your ${networkMeta[t.from].wallet} wallet to deposit it.`)
     }
-    const balance = await src.usdcBalance(t.sender)
-    if (balance === null || balance < topUp) {
-      throw new Error(`Your ${networkMeta[t.from].shortName} wallet needs ${formatNote(t.from, topUp)} public USDC to deposit.`)
-    }
-    const blinding = randomField()
-    const note: PendingNote = {
-      network: t.from,
-      pk: key.pk,
-      amount: topUp.toString(),
-      blinding,
-      commitment: await prover.commitment(topUp, key.pk, blinding),
-    }
-    store.watchNote(note)
-    save(t, { depositNote: note, depositUnseen: undefined })
-    update('deposit', 'active', 'Building the deposit proof in your browser…')
-    const outputs = [
-      { pk: key.pk, amount: topUp.toString(), blinding },
-      { pk: key.pk, amount: '0', blinding: randomField() },
-    ] as [OutNote, OutNote]
-    const enc = await sealOutputs(key.encPk, outputs)
-    const built = await prover.buildTransact({
-      levels: protocol.levels,
-      leaves: await src.noteLeaves(),
-      d: await src.adminViewKey(),
-      ext_data_hash: await src.transactExtHash(t.sender, topUp, enc),
-      public_amount: topUp.toString(),
-      inputs: [dummy(), dummy()],
-      outputs,
-      in_salts: salts(),
-      out_salts: salts(),
-    })
-    const proof = await prover.prove(built)
-    update('deposit', 'active', `Confirm the deposit in ${networkMeta[t.from].wallet}…`)
-    const sent = await src.transact(t.sender, proof, t.sender, topUp, enc, (hash) => save(t, { txs: { ...t.txs, approve: hash } }))
-    save(t, { txs: { ...t.txs, deposit: sent.hash } })
-    if (!(await settleNotes(t.from, [note]))) throw new Error('The deposit landed but its note is not indexed yet; retry shortly.')
+    await depositNote(
+      t.from,
+      key,
+      t.sender,
+      topUp,
+      {
+        note: (note) => save(t, { depositNote: note, depositUnseen: undefined }),
+        approve: (hash) => save(t, { txs: { ...t.txs, approve: hash } }),
+        sent: (hash) => save(t, { txs: { ...t.txs, deposit: hash } }),
+      },
+      (message) => update('deposit', 'active', message),
+    )
     save(t, { status: 'deposited', error: undefined })
   })
 
@@ -371,7 +446,6 @@ export async function runTransfer(t: Transfer, update: FlowUpdate) {
       const blinding = randomField()
       change.push({ network: t.from, pk: key.pk, amount: value.toString(), blinding, commitment: '0x' })
     }
-    const asInput = (n: Note): InNote => ({ leaf_index: n.leafIndex, sk: key.sk, amount: n.amount, blinding: n.blinding })
     const deadline = nowHour() + protocol.deadlineHours
     update('bridgeOut', 'active', 'Building the bridge-out proof in your browser…')
     // The change notes, the refund note and the bridge message, encrypted to the
@@ -386,7 +460,7 @@ export async function runTransfer(t: Transfer, update: FlowUpdate) {
       leaves: await src.noteLeaves(),
       d: await src.adminViewKey(),
       ext_data_hash: await src.bridgeOutExtHash(enc),
-      inputs: [asInput(chosen[0]), chosen[1] ? asInput(chosen[1]) : dummy()],
+      inputs: [inputNote(key, chosen[0]), chosen[1] ? inputNote(key, chosen[1]) : dummy()],
       outputs: [
         { pk: key.pk, amount: change[0].amount, blinding: change[0].blinding },
         { pk: key.pk, amount: '0', blinding: change[1].blinding },
@@ -463,7 +537,7 @@ export async function runTransfer(t: Transfer, update: FlowUpdate) {
       return save(t, { status: 'claimed', error: undefined })
     }
     const leaves = (await src.outboxLeaves()).slice(0, t.remoteLeafCount)
-    const index = leaves.findIndex((l) => l !== undefined && BigInt(l) === BigInt(t.bridgeMessage!))
+    const index = leaves.findIndex((l) => sameLeaf(l, t.bridgeMessage!))
     if (index < 0) throw new Error('The bridge message is not present under the posted remote root.')
     const claim: PendingNote[] = [amountTo, 0n].map((value) => ({
       network: t.to,
@@ -512,13 +586,7 @@ export async function runTransfer(t: Transfer, update: FlowUpdate) {
       store.markSpent(t.to, [t.claimNotes![0].commitment])
       return save(t, { status: 'withdrawn', error: undefined })
     }
-    if (t.to === 'stellar' && (await dst.usdcBalance(t.recipient)) === null) {
-      const state = await stellar.accountState(t.recipient)
-      if (state === 'missing') {
-        throw new Error('The Stellar recipient account does not exist yet: fund it (Friendbot on testnet) and add a USDC trustline, then retry.')
-      }
-      throw new Error('The Stellar recipient has no USDC trustline: add one from that account, then retry.')
-    }
+    if (t.to === 'stellar') await assertStellarRecipient(t.recipient)
     const note = store.notes(t.to, key.pk).find((n) => n.commitment === t.claimNotes![0].commitment)
     if (!note) throw new Error('The claimed note is not in this browser.')
     update('withdraw', 'active', 'Building the withdrawal proof in your browser…')
@@ -533,7 +601,7 @@ export async function runTransfer(t: Transfer, update: FlowUpdate) {
       d: await dst.adminViewKey(),
       ext_data_hash: await dst.transactExtHash(t.recipient, -amountTo, enc),
       public_amount: fieldNeg(amountTo),
-      inputs: [{ leaf_index: note.leafIndex, sk: key.sk, amount: note.amount, blinding: note.blinding }, dummy()],
+      inputs: [inputNote(key, note), dummy()],
       outputs,
       in_salts: salts(),
       out_salts: salts(),
@@ -550,7 +618,7 @@ export async function runTransfer(t: Transfer, update: FlowUpdate) {
 /** The longest outbox prefix, containing `C`, whose root the destination knows. */
 async function knownPrefix(t: Transfer): Promise<number | null> {
   const leaves = await pools[t.from].outboxLeaves()
-  const index = leaves.findIndex((l) => l !== undefined && BigInt(l) === BigInt(t.bridgeMessage!))
+  const index = leaves.findIndex((l) => sameLeaf(l, t.bridgeMessage!))
   if (index < 0) return null
   // Newest first; a few prefixes per poll is enough for testnet traffic.
   for (let count = leaves.length, tries = 0; count >= index + 2 && tries < 8; count -= 2, tries++) {

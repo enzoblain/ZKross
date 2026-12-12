@@ -1,70 +1,73 @@
-# Zkross frontend
+# ZKross web app
 
-Responsive React application for the Zkross private USDC bridge between Stellar Testnet and Ethereum Sepolia.
+The React application of the ZKross private USDC bridge between Stellar
+testnet and Ethereum Sepolia. It builds every zero-knowledge proof in the
+browser and talks to the pools directly; the relayer (`services/bridge`) sends
+the transactions that should not come from the user's wallet. Testnet only.
 
-## Implemented integration
+How to use it is in [`docs/user-guide.md`](../../docs/user-guide.md); how it
+fits with the contracts and services is in
+[`docs/architecture.md`](../../docs/architecture.md).
 
-- Injected MetaMask and Freighter connections with strict Sepolia/Testnet checks
-- Self-bridge flow requiring the source and destination wallets controlled by the user
-- Exact 6-decimal bridge amounts with lossless Stellar 7-decimal conversion
-- Browser note-key derivation, Poseidon2 commitments, Circom/Groth16 proving worker, and contract proof arguments
-- Deposit → bridge out → remote root → bridge in → withdrawal flow with resume support
-- Live pool balances, administrators, liquidity events, USDC wallet balances, and explorer links
-- Administrator-only `addLiquidity`, including ERC-20 approval on Ethereum
-- Browser-local notes and transfer records with JSON backup export
-- Privacy and compliance documentation aligned with SPP’s traceable Global View Key model
+## Run it
 
-The UI disables a transfer when either pool is missing from `deployments.json`. At the time of writing, the Stellar pool is deployed and the Sepolia pool is not, so a real end-to-end browser transfer cannot complete yet.
-
-## Stack
-
-- React 19, TypeScript, Vite, and Tailwind CSS v4
-- Geist and Geist Mono
-- Radix-backed shadcn/ui-style primitives
-- Viem, Stellar SDK, and Freighter API
-- Lucide icons, Motion, and one restrained Aceternity-inspired spotlight
-
-## Run locally
-
-From the repository root:
+From the repository root, once:
 
 ```bash
 npm install
-npm run dev
+bash scripts/build/stage-zk.sh   # browser prover and circuit files in public/zk
 ```
 
-Open `http://127.0.0.1:5173/` or the URL printed by Vite.
+Then `npm start` runs the site on http://127.0.0.1:5173 with the relayer, or
+`npm run dev` the site alone. Without `public/zk`, the pages load but no proof
+can be built.
 
-Quality checks:
+Configuration is public and optional: see [`.env.example`](.env.example). Pool,
+verifier and USDC addresses come from the repository's `deployments.json` at
+build time.
+
+## Checks
+
+Run in `apps/frontend` (CI runs the same):
 
 ```bash
-npm run build:frontend
-npm run lint --workspace=apps/frontend
-npm run test:frontend
+npm run lint
+npx tsc -b
+npm test
+npm run build
 ```
 
-The browser prover also needs generated WASM and circuit artifacts under `apps/frontend/public/zk`. On Emin’s WSL environment, `scripts/build/sync-frontend.sh` builds and stages them in the mirrored checkout before Vite starts.
+`npm test` runs the flows against fake pools, prover and wallets. Tests that
+need the staged WASM prover skip until `public/zk` exists, and the live
+testnet check of the admin ledger runs only with the variables its header
+names (`src/lib/admin-ledger.integration.test.ts`).
+
+## Layout
+
+| Path | What it holds |
+|---|---|
+| `src/pages/` | One component per page: bridge, balance, liquidity, activity, privacy, compliance, admin, landing |
+| `src/components/` | App shell, wallet context and dialog, identity hook, network marks, UI primitives |
+| `src/lib/bridge-flow.ts` | The self-bridge: deposit, bridge out, remote root, claim, withdrawal, with resume after a reload |
+| `src/lib/balance-flow.ts` | Deposits into and withdrawals from the private balance on their own |
+| `src/lib/recovery.ts` | Rebuilds the private balance from notes published encrypted on-chain |
+| `src/lib/pools.ts` | One interface over both pools; `eth.ts` (viem, MetaMask) and `stellar.ts` (Stellar SDK, Freighter) implement it |
+| `src/lib/indexer.ts`, `relayer.ts` | Clients of `services/indexer` and `services/bridge` |
+| `src/lib/admin-ledger.ts` | The Admin page's ledger and its Global View Key decryption |
+| `src/lib/store.ts` | This browser's records: notes, transfers, deposits and withdrawals |
+| `src/lib/keys.ts`, `note-delivery.ts` | Note keys derived from a wallet signature, and the encrypted note payloads |
+| `src/lib/zk/` | The prover client, its Web Worker, and contract arguments from proofs |
+| `src/lib/abi/` | The Sepolia pool ABI, exported by `scripts/build/export-abi.sh` (also used by `services/bridge`) |
 
 ## Privacy boundary
 
-Public observers can see:
+Deposits and withdrawals stay public: addresses, amounts, times. The proofs
+hide note amounts and owners inside each pool and the public link between a
+bridge out and its claim. The configured Global View Key can decrypt every
+note; the frontend bundles no private key, and the Admin page holds a pasted
+view key in memory only. The privacy page in the app and the main
+[README](../../README.md#security) give the full model.
 
-- source deposits and destination withdrawals, including public addresses and amounts;
-- pool balances, commitments, nullifiers, roots, deadlines, timestamps, and contract events;
-- the destination wallet paying claim and withdrawal fees until the relayer is used.
-
-The implemented SPP-derived circuits protect:
-
-- private note amounts and owners while value remains inside a pool;
-- the direct public link between a bridge message and its claim nullifier;
-- the recipient note key and claim secret inside the bridge message.
-
-The configured traceable Global View Key administrator can decrypt every note and reconstruct the bridge path. There is no threshold key, field-scoped disclosure, ASP allowlist, or on-chain auditor role in the current MVP. The private Global View Key is never included in this frontend.
-
-Timing, distinctive amounts, reused withdrawal addresses, and the current destination fee payer can still create correlations. The protocol is unaudited and testnet-only.
-
-## Local record warning
-
-Encrypted note delivery from `docs/spec.md` B10 is not complete. Note blindings and claim secrets are currently stored in browser local storage without the spending key. Clearing site data can make unspent notes unavailable to the user, so the Activity page provides an explicit backup export.
-
-Brand assets are local SVG files sourced from the official Ethereum and Stellar properties. Zkross is independent software and is not affiliated with, sponsored by, or endorsed by the Stellar Development Foundation.
+Brand assets in `public/brand` come from the official Ethereum and Stellar
+properties. ZKross is not affiliated with, sponsored by, or endorsed by the
+Ethereum Foundation or the Stellar Development Foundation.
