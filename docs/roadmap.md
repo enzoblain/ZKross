@@ -91,6 +91,14 @@ The project outlived the hackathon: each part of the repository is brought to th
 | C.7 | Code-quality pass on the scripts: usage lines and comments, WSL-mirror and one-off leftovers removed, quoting and a bash 3.2 fix in the Stellar deploy | scripts | — | `refactor/cleanup-scripts` | `scripts/` | Every shell script passes `bash -n` (bash 3.2 and 5); the mutation check, the local Ethereum flow and the verifier fixture check pass; deploy behavior unchanged apart from the fixes listed in the PR | ✅ |
 | C.8 | Code-quality pass on the Groth16-on-Soroban example: comments, docstrings, tests (failed `record`, `verification_key`, encoder edge cases), ESLint, tutorial fixes; same changes in the published repo | examples | — | `refactor/cleanup-examples` | `examples/groth16-soroban/` | `npm run test:groth16-example`, lint, fmt, clippy and the WASM build pass; both copies match | ✅ |
 
+## Redeploy changes
+
+Contract changes that alter the deployed bytecode or Wasm, made now and shipped together in one redeploy the owner approves. They take effect only at that deployment: the contracts in `deployments.json` keep their current behavior until then.
+
+| # | Task | Component | Depends on | Branch | Files | Done when | Status |
+|---|------|-----------|------------|--------|-------|-----------|--------|
+| R.2 | Soroban bridge module: clippy-clean contract code, rustdoc on the exported getters, proof, ext-data and pending-message fields and the six bridge events, `PendingMessage::status` as the `BridgeStatus` contract enum (same `u32` values, so clients read it unchanged); CI runs `cargo fmt --check` and `cargo clippy` on `pool-gvk` and `circuits` | spp | C.6 | `feat/redeploy-soroban` | `spp/contracts/pool-gvk/src/`, `spp/circuits/src/test/mod.rs`, `.github/workflows/ci.yml`, `scripts/ci.sh`, `docs/spec.md`, client comments in `services/bridge/` and `apps/frontend/` | `npm run test:stellar`, the circuit mutations, the spp fmt/clippy check, the bridge service, indexer and frontend tests pass; nothing deployed | ✅ |
+
 ## Later
 - Threshold auditor key and key rotation (idea 7).
 - Multi-party trusted setup (idea 4).

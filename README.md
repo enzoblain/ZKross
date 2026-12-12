@@ -348,6 +348,7 @@ refuse commits and pushes on `main`.
 npm test                        # web app: flows with fake pools and prover
 npm run test:ethereum           # Ethereum pool and bridge (forge test)
 npm run test:stellar            # Stellar pool and bridge, with the adversarial suite
+npm run lint:stellar            # cargo fmt --check and clippy on pool-gvk and circuits
 npm test --prefix services/bridge  # relayer, root poster, refund attester (needs the .env keys)
 npm run test:indexer            # indexer: ingestion on recorded data, trees and API
 npm run test:groth16-example    # standalone Groth16-on-Soroban example (needs circom)

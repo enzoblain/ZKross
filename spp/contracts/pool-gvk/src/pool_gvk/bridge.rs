@@ -30,12 +30,6 @@ pub const MIN_DEADLINE_HOURS: u64 = 2;
 pub const MAX_DEADLINE_HOURS: u64 = 48;
 /// Seconds after the deadline before `finalize`/`refund` (B5).
 pub const REFUND_GRACE: u64 = 3600;
-/// `PendingMessage::status`: sent, not settled yet.
-pub const STATUS_PENDING: u32 = 1;
-/// `PendingMessage::status`: claimed on the paired chain, settled by `finalize`.
-pub const STATUS_FINALIZED: u32 = 2;
-/// `PendingMessage::status`: never claimed, refunded by `refund`.
-pub const STATUS_REFUNDED: u32 = 3;
 /// Attestation status for "not claimed before the deadline" (B12).
 pub const ATTEST_UNCLAIMED: u8 = 0x01;
 /// Attestation status for "claimed" (B12).
@@ -70,23 +64,37 @@ pub struct BridgeConfig {
 /// refund note, C.
 #[contracttype]
 pub struct BridgeOutProof {
+    /// Groth16 proof against the `bridge_out` key.
     pub proof: Groth16Proof,
+    /// A recent root of this pool's note tree.
     pub root: U256,
+    /// Nullifiers of the two spent notes.
     pub input_nullifiers: Vec<U256>,
+    /// First change note, inserted into the note tree.
     pub change_commitment0: U256,
+    /// Second change note, inserted into the note tree.
     pub change_commitment1: U256,
+    /// The bridge message C, appended to the outbox (B7).
     pub bridge_message: U256,
+    /// The note `refund` inserts if C is never claimed.
     pub refund_commitment: U256,
+    /// Deadline, in Unix hours (B5).
     pub deadline_bucket: u64,
+    /// B11 hash of the call's `BridgeOutExtData`, reduced mod r.
     pub ext_data_hash: BytesN<32>,
+    /// Six GVK ciphertexts, in the order above.
     pub ciphertexts: Vec<GvkCiphertext>,
 }
 
+/// `bridge_out` payloads bound to the proof by `ext_data_hash` (B11).
 #[contracttype]
 #[derive(Clone)]
 pub struct BridgeOutExtData {
+    /// Delivery payload of the first change note.
     pub encrypted_output0: Bytes,
+    /// Delivery payload of the second change note.
     pub encrypted_output1: Bytes,
+    /// Delivery payload of the refund note.
     pub encrypted_refund: Bytes,
     /// B10 payload for the recipient.
     pub encrypted_bridge_message: Bytes,
@@ -95,30 +103,60 @@ pub struct BridgeOutExtData {
 /// `bridge_in` public values (B8). `ciphertexts`: out0, out1.
 #[contracttype]
 pub struct BridgeInProof {
+    /// Groth16 proof against the `bridge_in` key.
     pub proof: Groth16Proof,
+    /// A posted root of the paired chain's outbox.
     pub remote_root: U256,
+    /// Nullifier of the claimed bridge message; claimable once.
     pub claim_nullifier: U256,
+    /// First note created for the recipient.
     pub output_commitment0: U256,
+    /// Second note created for the recipient.
     pub output_commitment1: U256,
+    /// The message's deadline, in Unix hours; claims must land before it (B5).
     pub deadline_bucket: u64,
+    /// B11 hash of the call's `BridgeInExtData`, reduced mod r.
     pub ext_data_hash: BytesN<32>,
+    /// Two GVK ciphertexts, in the order above.
     pub ciphertexts: Vec<GvkCiphertext>,
 }
 
+/// `bridge_in` payloads bound to the proof by `ext_data_hash` (B11).
 #[contracttype]
 #[derive(Clone)]
 pub struct BridgeInExtData {
+    /// Delivery payload of the first output note.
     pub encrypted_output0: Bytes,
+    /// Delivery payload of the second output note.
     pub encrypted_output1: Bytes,
+}
+
+/// Settlement state of a [`PendingMessage`]. Stored as a `u32` with the
+/// values of the Ethereum pool's `BridgeStatus`, whose 0 (`None`) is an absent
+/// message here.
+#[contracttype]
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BridgeStatus {
+    /// Sent, not settled yet.
+    Pending = 1,
+    /// Claimed on the paired chain, settled by `finalize`.
+    Finalized = 2,
+    /// Never claimed, refunded by `refund`.
+    Refunded = 3,
 }
 
 /// A bridge message sent from this pool (B6, B7).
 #[contracttype]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PendingMessage {
-    pub status: u32,
+    /// Where the message stands.
+    pub status: BridgeStatus,
+    /// Deadline, in Unix hours (B5).
     pub deadline_bucket: u64,
+    /// Index of C in the outbox.
     pub outbox_index: u32,
+    /// The note `refund` inserts.
     pub refund_commitment: U256,
 }
 
@@ -158,56 +196,79 @@ struct BridgeInExtDataDomain {
 
 // ========== Events ==========
 
+/// `bridge_out` sent a message: C joined the outbox at `outbox_index`.
 #[contractevent]
 #[derive(Clone)]
 pub struct BridgeOutEvent {
+    /// The bridge message C.
     #[topic]
     pub bridge_message: U256,
+    /// Index of C in the outbox.
     pub outbox_index: u32,
+    /// Deadline, in Unix hours (B5).
     pub deadline_bucket: u64,
+    /// The note `refund` would insert.
     pub refund_commitment: U256,
+    /// GVK ciphertext of the refund note.
     pub refund_ciphertext: GvkCiphertext,
+    /// GVK ciphertext of C.
     pub bridge_ciphertext: GvkCiphertext,
+    /// Delivery payload of the refund note.
     pub encrypted_refund: Bytes,
+    /// B10 payload for the recipient.
     pub encrypted_bridge_message: Bytes,
 }
 
+/// `bridge_in` claimed a message of the paired chain.
 #[contractevent]
 #[derive(Clone)]
 pub struct BridgeInEvent {
+    /// Nullifier of the claimed message.
     #[topic]
     pub claim_nullifier: U256,
+    /// The paired chain's outbox root the claim was proven against.
     pub remote_root: U256,
 }
 
+/// The root poster recorded a root of the paired chain's outbox.
 #[contractevent]
 #[derive(Clone)]
 pub struct RemoteRootPostedEvent {
+    /// The posted root.
     #[topic]
     pub root: U256,
 }
 
+/// `finalize` settled a claimed message.
 #[contractevent]
 #[derive(Clone)]
 pub struct BridgeFinalizedEvent {
+    /// The settled bridge message C.
     #[topic]
     pub bridge_message: U256,
 }
 
+/// `refund` settled an unclaimed message and inserted its refund note.
 #[contractevent]
 #[derive(Clone)]
 pub struct BridgeRefundedEvent {
+    /// The refunded bridge message C.
     #[topic]
     pub bridge_message: U256,
+    /// The inserted refund note.
     pub refund_commitment: U256,
+    /// Index of the refund note in the note tree.
     pub index: u32,
 }
 
+/// The admin added liquidity backing incoming bridge notes (B13).
 #[contractevent]
 #[derive(Clone)]
 pub struct LiquidityAddedEvent {
+    /// The admin that paid.
     #[topic]
     pub from: Address,
+    /// Amount added, in stroops.
     pub amount: i128,
 }
 
@@ -339,7 +400,7 @@ pub fn local_chain_id(env: &Env) -> U256 {
 /// value ends with it).
 fn contract_id_bytes(env: &Env) -> Bytes {
     let xdr = env.current_contract_address().to_xdr(env);
-    xdr.slice(xdr.len() - 32..)
+    xdr.slice(xdr.len().saturating_sub(32)..)
 }
 
 /// A public input as the verifier takes it. Callers have checked that `v` is
@@ -480,7 +541,7 @@ impl PoolGvkContract {
             .persistent()
             .get(&key)
             .ok_or(Error::NotPending)?;
-        if m.status != STATUS_PENDING {
+        if m.status != BridgeStatus::Pending {
             return Err(Error::NotPending);
         }
         let open_at = m
@@ -508,8 +569,12 @@ impl PoolGvkContract {
         let sig = sig.to_array();
         let mut s = [0u8; 32];
         s.copy_from_slice(&sig[32..64]);
-        let v = sig[64];
-        if s > SECP256K1_HALF_N || (v != 27 && v != 28) {
+        let recovery_id = match sig[64] {
+            27 => 0,
+            28 => 1,
+            _ => return Ok(false),
+        };
+        if s > SECP256K1_HALF_N {
             return Ok(false);
         }
         let mut rs = [0u8; 64];
@@ -517,11 +582,9 @@ impl PoolGvkContract {
         let digest =
             env.crypto()
                 .keccak256(&Self::attestation_message(env, bridge_message, status));
-        let pubkey = env.crypto().secp256k1_recover(
-            &digest,
-            &BytesN::from_array(env, &rs),
-            u32::from(v - 27),
-        );
+        let pubkey =
+            env.crypto()
+                .secp256k1_recover(&digest, &BytesN::from_array(env, &rs), recovery_id);
         let pubkey = Bytes::from(pubkey);
         let hashed = env.crypto().keccak256(&pubkey.slice(1..65)).to_array();
         let mut addr = [0u8; 20];
@@ -581,7 +644,7 @@ impl PoolGvkContract {
         }
         TokenClient::new(env, &Self::get_token(env)?).transfer(
             &admin,
-            &env.current_contract_address(),
+            env.current_contract_address(),
             &amount,
         );
         LiquidityAddedEvent {
@@ -693,7 +756,7 @@ impl PoolGvkContract {
         env.storage().persistent().set(
             &key,
             &PendingMessage {
-                status: STATUS_PENDING,
+                status: BridgeStatus::Pending,
                 deadline_bucket: proof.deadline_bucket,
                 outbox_index,
                 refund_commitment: proof.refund_commitment.clone(),
@@ -852,7 +915,7 @@ impl PoolGvkContract {
     /// Its value stays here as liquidity.
     pub fn finalize(env: &Env, bridge_message: U256, attestation: BytesN<65>) -> Result<(), Error> {
         let mut m = Self::settle(env, &bridge_message, ATTEST_CLAIMED, &attestation)?;
-        m.status = STATUS_FINALIZED;
+        m.status = BridgeStatus::Finalized;
         let key = BridgeKey::Pending(bridge_message.clone());
         env.storage().persistent().set(&key, &m);
         extend_persistent(env, &key);
@@ -864,7 +927,7 @@ impl PoolGvkContract {
     /// 0x01): inserts the stored refund note as the pair (refund, 0).
     pub fn refund(env: &Env, bridge_message: U256, attestation: BytesN<65>) -> Result<(), Error> {
         let mut m = Self::settle(env, &bridge_message, ATTEST_UNCLAIMED, &attestation)?;
-        m.status = STATUS_REFUNDED;
+        m.status = BridgeStatus::Refunded;
         let key = BridgeKey::Pending(bridge_message.clone());
         env.storage().persistent().set(&key, &m);
         extend_persistent(env, &key);
@@ -902,32 +965,42 @@ impl PoolGvkContract {
 
     // ========== Bridge getters ==========
 
+    /// The bridge configuration set by `init_bridge`.
     pub fn get_bridge_config(env: &Env) -> Result<BridgeConfig, Error> {
         config(env)
     }
 
+    /// This chain's `chain_id` (B2).
     pub fn chain_id(env: &Env) -> U256 {
         local_chain_id(env)
     }
 
+    /// The outbox's current root, the one the paired chain's root poster
+    /// posts there (B6).
     pub fn get_outbox_root(env: &Env) -> Result<U256, Error> {
         Outbox::root(env)
     }
 
+    /// The outbox's next leaf index: two leaves per message.
     pub fn outbox_next_index(env: &Env) -> Result<u64, Error> {
         Outbox::next_index(env)
     }
 
+    /// Whether the root poster has recorded this root of the paired chain's
+    /// outbox.
     pub fn is_known_remote_root(env: &Env, root: U256) -> bool {
         env.storage().persistent().has(&BridgeKey::RemoteRoot(root))
     }
 
+    /// Whether a message with this claim nullifier has been claimed here.
     pub fn is_claimed(env: &Env, claim_nullifier: U256) -> bool {
         env.storage()
             .persistent()
             .has(&BridgeKey::ClaimNullifier(claim_nullifier))
     }
 
+    /// A message sent from this pool, whatever its status; `None` if it was
+    /// never sent.
     pub fn get_pending_message(env: &Env, bridge_message: U256) -> Option<PendingMessage> {
         env.storage()
             .persistent()
@@ -953,6 +1026,8 @@ impl PoolGvkContract {
         Ok(super::hash_ext_data(env, &ext_data, &Self::get_token(env)?))
     }
 
+    /// The `bridge_out` ext-data hash for this pool (B11; the same function
+    /// `bridge_out` checks).
     pub fn hash_bridge_out_ext_data(
         env: &Env,
         ext_data: BridgeOutExtData,
@@ -960,6 +1035,8 @@ impl PoolGvkContract {
         Self::hash_bridge_out_ext(env, &ext_data)
     }
 
+    /// The `bridge_in` ext-data hash for this pool (B11; the same function
+    /// `bridge_in` checks).
     pub fn hash_bridge_in_ext_data(
         env: &Env,
         ext_data: BridgeInExtData,
