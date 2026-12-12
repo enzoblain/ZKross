@@ -91,6 +91,14 @@ The project outlived the hackathon: each part of the repository is brought to th
 | C.7 | Code-quality pass on the scripts: usage lines and comments, WSL-mirror and one-off leftovers removed, quoting and a bash 3.2 fix in the Stellar deploy | scripts | — | `refactor/cleanup-scripts` | `scripts/` | Every shell script passes `bash -n` (bash 3.2 and 5); the mutation check, the local Ethereum flow and the verifier fixture check pass; deploy behavior unchanged apart from the fixes listed in the PR | ✅ |
 | C.8 | Code-quality pass on the Groth16-on-Soroban example: comments, docstrings, tests (failed `record`, `verification_key`, encoder edge cases), ESLint, tutorial fixes; same changes in the published repo | examples | — | `refactor/cleanup-examples` | `examples/groth16-soroban/` | `npm run test:groth16-example`, lint, fmt, clippy and the WASM build pass; both copies match | ✅ |
 
+## Redeploy changes
+
+Contract changes the cleanup pass listed but left out because they change deployed bytecode or Wasm. Each lands in the source with its tests; all of them go live together in one redeploy, a separate step the owner approves.
+
+| # | Task | Component | Depends on | Branch | Files | Done when | Status |
+|---|------|-----------|------------|--------|-------|-----------|--------|
+| R.1 | The eight Ethereum pool changes proposed in PR #37: zero-address checks, events before token calls, `_settle` as `view`, `ZeroRoot`, admin-rotatable root poster and attester, explicit equal-nullifier check in `bridgeOut`, one GVK-mode getter, one `extAmount` range check | contracts | C.5 | `feat/redeploy-ethereum` | `contracts/ethereum/`, `apps/frontend/src/lib/abi/`, `services/indexer/src/ethereum/`, docs | `forge fmt --check`, `npm run test:ethereum` and the service and frontend tests pass; `forge build` without the warnings named in #37; nothing deployed | ✅ |
+
 ## Later
 - Threshold auditor key and key rotation (idea 7).
 - Multi-party trusted setup (idea 4).

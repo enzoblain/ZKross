@@ -41,6 +41,15 @@ All settings are environment variables, listed in `.env.example`.
   by the holder of the Global View Key (`ZKROSS_GVK_PRIV`): flags every
   refunded message whose claim nullifier was spent on the other chain, and
   exits 1 if there is one.
+- **Rotating an operator key on Sepolia.** From the next Ethereum deployment
+  (the pool live now has both keys immutable), the pool admin replaces a
+  leaked root poster key with `updateRootPoster(address)` and a leaked
+  attester key with `updateAttester(address)`; both refuse the zero address
+  and emit an event the indexer stores (`root_poster_updated`,
+  `attester_updated`). Then put the new key in the service's `.env`
+  (`SEPOLIA_POSTER_KEY`, or `ZKROSS_ATTESTER_KEY` and
+  `ZKROSS_ATTESTER_ADDRESS`) and restart it. Roots already posted stay known;
+  attestations signed by the old key stop settling messages at once.
 - **Indexer** (`npm run indexer`): see [`indexer.md`](indexer.md).
 
 ## Health routes
