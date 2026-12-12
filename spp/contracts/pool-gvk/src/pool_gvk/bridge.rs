@@ -8,7 +8,8 @@
 #![allow(clippy::too_many_arguments)]
 
 use super::{
-    DataKey, Error, NewCommitmentEvent, NewNullifierEvent, PoolGvkContract, PoolGvkContractArgs, PoolGvkContractClient,
+    DataKey, Error, NewCommitmentEvent, NewNullifierEvent, PoolGvkContract, PoolGvkContractArgs,
+    PoolGvkContractClient,
 };
 use crate::gvk::{BabyJubJubPoint, GvkCiphertext};
 use contract_types::Groth16Proof;
@@ -23,17 +24,21 @@ use soroban_utils::{constants::bn256_modulus, extend_persistent, poseidon2_compr
 pub const SCALE: u32 = 10;
 /// Outbox tree depth (B6).
 pub const OUTBOX_LEVELS: u32 = 20;
-/// `bridge_out` deadlines must be 2 to 48 hours ahead (B5).
+/// Earliest `bridge_out` deadline, in hours from now (B5).
 pub const MIN_DEADLINE_HOURS: u64 = 2;
+/// Latest `bridge_out` deadline, in hours from now (B5).
 pub const MAX_DEADLINE_HOURS: u64 = 48;
 /// Seconds after the deadline before `finalize`/`refund` (B5).
 pub const REFUND_GRACE: u64 = 3600;
-/// Pending message states.
+/// `PendingMessage::status`: sent, not settled yet.
 pub const STATUS_PENDING: u32 = 1;
+/// `PendingMessage::status`: claimed on the paired chain, settled by `finalize`.
 pub const STATUS_FINALIZED: u32 = 2;
+/// `PendingMessage::status`: never claimed, refunded by `refund`.
 pub const STATUS_REFUNDED: u32 = 3;
-/// Attestation statuses (B12).
+/// Attestation status for "not claimed before the deadline" (B12).
 pub const ATTEST_UNCLAIMED: u8 = 0x01;
+/// Attestation status for "claimed" (B12).
 pub const ATTEST_CLAIMED: u8 = 0x02;
 /// Half the secp256k1 group order, big-endian (low-s bound, B12).
 const SECP256K1_HALF_N: [u8; 32] = [
@@ -215,6 +220,8 @@ pub struct LiquidityAddedEvent {
 pub(crate) struct Outbox;
 
 impl Outbox {
+    /// Writes the empty tree: zero-hash subtrees and the empty root in every
+    /// history slot.
     pub(crate) fn init(env: &Env) -> Result<(), Error> {
         let storage = env.storage().persistent();
         if storage.has(&BridgeKey::OutboxState) {
@@ -229,17 +236,32 @@ impl Outbox {
         for _ in 0..ROOT_HISTORY_SIZE {
             roots.push_back(root_0.clone());
         }
-        storage.set(&BridgeKey::OutboxState, &TreeState { next_index: 0, filled_subtrees, roots });
+        storage.set(
+            &BridgeKey::OutboxState,
+            &TreeState {
+                next_index: 0,
+                filled_subtrees,
+                roots,
+            },
+        );
         extend_persistent(env, &BridgeKey::OutboxState);
         Ok(())
     }
 
+    /// The stored tree, or `NotInitialized` before `init_bridge`.
     fn state(env: &Env) -> Result<TreeState, Error> {
-        env.storage().persistent().get(&BridgeKey::OutboxState).ok_or(Error::NotInitialized)
+        env.storage()
+            .persistent()
+            .get(&BridgeKey::OutboxState)
+            .ok_or(Error::NotInitialized)
     }
 
+    /// Slot of the current root in the 90-root ring: one root per pair of
+    /// leaves, as in SPP's tree.
     fn root_index_for(next_index: u64) -> Result<u32, Error> {
-        let slot = (next_index / 2).checked_rem(u64::from(ROOT_HISTORY_SIZE)).ok_or(Error::Overflow)?;
+        let slot = (next_index / 2)
+            .checked_rem(u64::from(ROOT_HISTORY_SIZE))
+            .ok_or(Error::Overflow)?;
         u32::try_from(slot).map_err(|_| Error::Overflow)
     }
 
@@ -255,24 +277,38 @@ impl Outbox {
         for lvl in 1..OUTBOX_LEVELS {
             let slot = lvl.checked_sub(1).ok_or(Error::Overflow)?;
             if current_index & 1 == 1 {
-                let left = state.filled_subtrees.get(slot).ok_or(Error::NotInitialized)?;
+                let left = state
+                    .filled_subtrees
+                    .get(slot)
+                    .ok_or(Error::NotInitialized)?;
                 current_hash = poseidon2_compress(env, left, current_hash);
             } else {
                 state.filled_subtrees.set(slot, current_hash.clone());
-                current_hash = poseidon2_compress(env, current_hash, zero_hash(env, lvl).ok_or(Error::NotInitialized)?);
+                current_hash = poseidon2_compress(
+                    env,
+                    current_hash,
+                    zero_hash(env, lvl).ok_or(Error::NotInitialized)?,
+                );
             }
             current_index >>= 1;
         }
         state.next_index = next_index.checked_add(2).ok_or(Error::Overflow)?;
-        state.roots.set(Self::root_index_for(state.next_index)?, current_hash);
-        env.storage().persistent().set(&BridgeKey::OutboxState, &state);
+        state
+            .roots
+            .set(Self::root_index_for(state.next_index)?, current_hash);
+        env.storage()
+            .persistent()
+            .set(&BridgeKey::OutboxState, &state);
         extend_persistent(env, &BridgeKey::OutboxState);
         u32::try_from(next_index).map_err(|_| Error::MerkleTreeFull)
     }
 
     pub(crate) fn root(env: &Env) -> Result<U256, Error> {
         let state = Self::state(env)?;
-        state.roots.get(Self::root_index_for(state.next_index)?).ok_or(Error::NotInitialized)
+        state
+            .roots
+            .get(Self::root_index_for(state.next_index)?)
+            .ok_or(Error::NotInitialized)
     }
 
     pub(crate) fn next_index(env: &Env) -> Result<u64, Error> {
@@ -282,8 +318,12 @@ impl Outbox {
 
 // ========== Helpers ==========
 
+/// The bridge configuration, or `NotInitialized` before `init_bridge`.
 fn config(env: &Env) -> Result<BridgeConfig, Error> {
-    env.storage().instance().get(&BridgeKey::Config).ok_or(Error::NotInitialized)
+    env.storage()
+        .instance()
+        .get(&BridgeKey::Config)
+        .ok_or(Error::NotInitialized)
 }
 
 /// docs/spec.md B2: 2^64 + the first 8 bytes of the network ID (sha256 of the
@@ -302,10 +342,13 @@ fn contract_id_bytes(env: &Env) -> Bytes {
     xdr.slice(xdr.len() - 32..)
 }
 
+/// A public input as the verifier takes it. Callers have checked that `v` is
+/// below the field modulus, or `v` comes from storage or the ledger.
 fn fr(env: &Env, v: &U256) -> Bn254Fr {
     Bn254Fr::from_bytes(amounts::u256_to_bytes(env, v))
 }
 
+/// keccak256 of `payload`, reduced mod r (SPP's ext-data hash, B11).
 fn reduce(env: &Env, payload: Bytes) -> BytesN<32> {
     let digest: BytesN<32> = env.crypto().keccak256(&payload).into();
     let reduced = U256::from_be_bytes(env, &Bytes::from(digest)).rem_euclid(&bn256_modulus(env));
@@ -329,7 +372,14 @@ fn push_field_major(env: &Env, inputs: &mut Vec<Bn254Fr>, cts: &Vec<GvkCiphertex
     }
 }
 
-fn verify(env: &Env, verifier: &Address, proof: Groth16Proof, inputs: Vec<Bn254Fr>) -> Result<(), Error> {
+/// Calls an SPP verifier contract; any failure, trap or `false` is
+/// `InvalidProof`. Also renews the verifier instance so it never expires.
+fn verify(
+    env: &Env,
+    verifier: &Address,
+    proof: Groth16Proof,
+    inputs: Vec<Bn254Fr>,
+) -> Result<(), Error> {
     soroban_utils::extend_contract(env, verifier);
     match CircomGroth16VerifierClient::new(env, verifier).try_verify(&proof, &inputs) {
         Ok(Ok(true)) => Ok(()),
@@ -337,17 +387,29 @@ fn verify(env: &Env, verifier: &Address, proof: Groth16Proof, inputs: Vec<Bn254F
     }
 }
 
+/// Stores a presence flag (claim nullifier, remote root) and renews it.
 fn set_flag(env: &Env, key: &BridgeKey) {
     env.storage().persistent().set(key, &());
     extend_persistent(env, key);
 }
 
+/// The all-zero ciphertext `refund` puts in its `NewCommitmentEvent`s.
 fn zero_ciphertext(env: &Env) -> GvkCiphertext {
     let z = U256::from_u32(env, 0);
-    GvkCiphertext { r: BabyJubJubPoint { x: z.clone(), y: z.clone() }, c1: z.clone(), c2: z.clone(), c3: z }
+    GvkCiphertext {
+        r: BabyJubJubPoint {
+            x: z.clone(),
+            y: z.clone(),
+        },
+        c1: z.clone(),
+        c2: z.clone(),
+        c3: z,
+    }
 }
 
 impl PoolGvkContract {
+    /// Chain and asset IDs must be non-zero field elements, and the paired
+    /// chain must not be this one.
     fn check_bridge_config(env: &Env, cfg: &BridgeConfig) -> Result<(), Error> {
         let modulus = bn256_modulus(env);
         let zero = U256::from_u32(env, 0);
@@ -362,6 +424,7 @@ impl PoolGvkContract {
         Ok(())
     }
 
+    /// docs/spec.md B11 ext-data hash of a `bridge_out` call to this pool.
     fn hash_bridge_out_ext(env: &Env, ext: &BridgeOutExtData) -> Result<BytesN<32>, Error> {
         let domain = BridgeOutExtDataDomain {
             encrypted_bridge_message: ext.encrypted_bridge_message.clone(),
@@ -375,6 +438,7 @@ impl PoolGvkContract {
         Ok(reduce(env, domain.to_xdr(env)))
     }
 
+    /// docs/spec.md B11 ext-data hash of a `bridge_in` call to this pool.
     fn hash_bridge_in_ext(env: &Env, ext: &BridgeInExtData) -> Result<BytesN<32>, Error> {
         let domain = BridgeInExtDataDomain {
             encrypted_output0: ext.encrypted_output0.clone(),
@@ -386,6 +450,7 @@ impl PoolGvkContract {
         Ok(reduce(env, domain.to_xdr(env)))
     }
 
+    /// Exactly `n` ciphertexts, each made of canonical field elements.
     fn check_cts(cts: &Vec<GvkCiphertext>, n: u32, modulus: &U256) -> Result<(), Error> {
         if cts.len() != n {
             return Err(Error::WrongGvkCiphertextCount);
@@ -396,17 +461,33 @@ impl PoolGvkContract {
         Ok(())
     }
 
+    /// The current deadline bucket: Unix hours (B5).
     fn now_hour(env: &Env) -> u64 {
         env.ledger().timestamp() / 3600
     }
 
-    fn settle(env: &Env, bridge_message: &U256, status: u8, attestation: &BytesN<65>) -> Result<PendingMessage, Error> {
+    /// Shared checks of `finalize` and `refund`: the message is pending, its
+    /// grace period has ended, and the attester signed `status` for it.
+    fn settle(
+        env: &Env,
+        bridge_message: &U256,
+        status: u8,
+        attestation: &BytesN<65>,
+    ) -> Result<PendingMessage, Error> {
         let key = BridgeKey::Pending(bridge_message.clone());
-        let m: PendingMessage = env.storage().persistent().get(&key).ok_or(Error::NotPending)?;
+        let m: PendingMessage = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(Error::NotPending)?;
         if m.status != STATUS_PENDING {
             return Err(Error::NotPending);
         }
-        let open_at = m.deadline_bucket.checked_mul(3600).and_then(|t| t.checked_add(REFUND_GRACE)).ok_or(Error::Overflow)?;
+        let open_at = m
+            .deadline_bucket
+            .checked_mul(3600)
+            .and_then(|t| t.checked_add(REFUND_GRACE))
+            .ok_or(Error::Overflow)?;
         if env.ledger().timestamp() < open_at {
             return Err(Error::TooEarly);
         }
@@ -416,7 +497,14 @@ impl PoolGvkContract {
         Ok(m)
     }
 
-    fn is_valid_attestation(env: &Env, bridge_message: &U256, status: u8, sig: &BytesN<65>) -> Result<bool, Error> {
+    /// Whether `sig` is the attester's low-s secp256k1 signature (r ‖ s ‖ v,
+    /// v in {27, 28}) of the B12 digest. Malformed signatures return `false`.
+    fn is_valid_attestation(
+        env: &Env,
+        bridge_message: &U256,
+        status: u8,
+        sig: &BytesN<65>,
+    ) -> Result<bool, Error> {
         let sig = sig.to_array();
         let mut s = [0u8; 32];
         s.copy_from_slice(&sig[32..64]);
@@ -426,8 +514,14 @@ impl PoolGvkContract {
         }
         let mut rs = [0u8; 64];
         rs.copy_from_slice(&sig[..64]);
-        let digest = env.crypto().keccak256(&Self::attestation_message(env, bridge_message, status));
-        let pubkey = env.crypto().secp256k1_recover(&digest, &BytesN::from_array(env, &rs), u32::from(v - 27));
+        let digest =
+            env.crypto()
+                .keccak256(&Self::attestation_message(env, bridge_message, status));
+        let pubkey = env.crypto().secp256k1_recover(
+            &digest,
+            &BytesN::from_array(env, &rs),
+            u32::from(v - 27),
+        );
         let pubkey = Bytes::from(pubkey);
         let hashed = env.crypto().keccak256(&pubkey.slice(1..65)).to_array();
         let mut addr = [0u8; 20];
@@ -438,7 +532,10 @@ impl PoolGvkContract {
     /// B12 message: "ZKROSS-ATTEST-v1" ‖ src_chain ‖ pool ID ‖ C ‖ status.
     fn attestation_message(env: &Env, bridge_message: &U256, status: u8) -> Bytes {
         let mut msg = Bytes::from_slice(env, b"ZKROSS-ATTEST-v1");
-        msg.append(&Bytes::from(amounts::u256_to_bytes(env, &local_chain_id(env))));
+        msg.append(&Bytes::from(amounts::u256_to_bytes(
+            env,
+            &local_chain_id(env),
+        )));
         msg.append(&contract_id_bytes(env));
         msg.append(&Bytes::from(amounts::u256_to_bytes(env, bridge_message)));
         msg.push_back(status);
@@ -482,15 +579,28 @@ impl PoolGvkContract {
         if amount <= 0 {
             return Err(Error::WrongExtAmount);
         }
-        TokenClient::new(env, &Self::get_token(env)?).transfer(&admin, &env.current_contract_address(), &amount);
-        LiquidityAddedEvent { from: admin, amount }.publish(env);
+        TokenClient::new(env, &Self::get_token(env)?).transfer(
+            &admin,
+            &env.current_contract_address(),
+            &amount,
+        );
+        LiquidityAddedEvent {
+            from: admin,
+            amount,
+        }
+        .publish(env);
         Ok(())
     }
 
     /// Spends two notes into two change notes plus a bridge message C, which
     /// is appended to the outbox as the pair (C, 0) (B6, B8). The bridged
     /// value stays in this pool as liquidity.
-    pub fn bridge_out(env: &Env, proof: BridgeOutProof, ext_data: BridgeOutExtData, sender: Address) -> Result<(), Error> {
+    pub fn bridge_out(
+        env: &Env,
+        proof: BridgeOutProof,
+        ext_data: BridgeOutExtData,
+        sender: Address,
+    ) -> Result<(), Error> {
         sender.require_auth();
         soroban_utils::extend_instance(env);
         let cfg = config(env)?;
@@ -513,13 +623,25 @@ impl PoolGvkContract {
             return Err(Error::WrongExtHash);
         }
         let now = Self::now_hour(env);
-        if proof.deadline_bucket < now.saturating_add(MIN_DEADLINE_HOURS) || proof.deadline_bucket > now.saturating_add(MAX_DEADLINE_HOURS) {
+        if proof.deadline_bucket < now.saturating_add(MIN_DEADLINE_HOURS)
+            || proof.deadline_bucket > now.saturating_add(MAX_DEADLINE_HOURS)
+        {
             return Err(Error::InvalidDeadline);
         }
-        if env.storage().persistent().has(&BridgeKey::Pending(proof.bridge_message.clone())) {
+        if env
+            .storage()
+            .persistent()
+            .has(&BridgeKey::Pending(proof.bridge_message.clone()))
+        {
             return Err(Error::BridgeMessageExists);
         }
-        for v in [&proof.root, &proof.change_commitment0, &proof.change_commitment1, &proof.bridge_message, &proof.refund_commitment] {
+        for v in [
+            &proof.root,
+            &proof.change_commitment0,
+            &proof.change_commitment1,
+            &proof.bridge_message,
+            &proof.refund_commitment,
+        ] {
             Self::validate_bn256_public_input(v, &modulus)?;
         }
         for n in proof.input_nullifiers.iter() {
@@ -560,11 +682,12 @@ impl PoolGvkContract {
         for n in proof.input_nullifiers.iter() {
             Self::mark_spent(env, &n)?;
         }
-        let (idx0, idx1) = pool_core::merkle_with_history::MerkleTreeWithHistory::insert_two_leaves(
-            env,
-            proof.change_commitment0.clone(),
-            proof.change_commitment1.clone(),
-        )?;
+        let (idx0, idx1) =
+            pool_core::merkle_with_history::MerkleTreeWithHistory::insert_two_leaves(
+                env,
+                proof.change_commitment0.clone(),
+                proof.change_commitment1.clone(),
+            )?;
         let outbox_index = Outbox::insert(env, proof.bridge_message.clone())?;
         let key = BridgeKey::Pending(proof.bridge_message.clone());
         env.storage().persistent().set(
@@ -578,12 +701,33 @@ impl PoolGvkContract {
         );
         extend_persistent(env, &key);
 
-        let ct = |i: u32| proof.ciphertexts.get(i).expect("ciphertext count checked above");
+        let ct = |i: u32| {
+            proof
+                .ciphertexts
+                .get(i)
+                .expect("ciphertext count checked above")
+        };
         for (i, n) in proof.input_nullifiers.iter().enumerate() {
-            NewNullifierEvent { nullifier: n, gvk_ciphertext: Some(ct(u32::try_from(i).expect("2 inputs"))) }.publish(env);
+            NewNullifierEvent {
+                nullifier: n,
+                gvk_ciphertext: Some(ct(u32::try_from(i).expect("2 inputs"))),
+            }
+            .publish(env);
         }
-        NewCommitmentEvent { commitment: proof.change_commitment0, index: idx0, encrypted_output: ext_data.encrypted_output0, gvk_ciphertext: ct(2) }.publish(env);
-        NewCommitmentEvent { commitment: proof.change_commitment1, index: idx1, encrypted_output: ext_data.encrypted_output1, gvk_ciphertext: ct(3) }.publish(env);
+        NewCommitmentEvent {
+            commitment: proof.change_commitment0,
+            index: idx0,
+            encrypted_output: ext_data.encrypted_output0,
+            gvk_ciphertext: ct(2),
+        }
+        .publish(env);
+        NewCommitmentEvent {
+            commitment: proof.change_commitment1,
+            index: idx1,
+            encrypted_output: ext_data.encrypted_output1,
+            gvk_ciphertext: ct(3),
+        }
+        .publish(env);
         BridgeOutEvent {
             bridge_message: proof.bridge_message,
             outbox_index,
@@ -600,13 +744,22 @@ impl PoolGvkContract {
 
     /// Claims a bridge message from the paired chain and creates two notes for
     /// its recipient, backed by this pool's liquidity (B8).
-    pub fn bridge_in(env: &Env, proof: BridgeInProof, ext_data: BridgeInExtData, sender: Address) -> Result<(), Error> {
+    pub fn bridge_in(
+        env: &Env,
+        proof: BridgeInProof,
+        ext_data: BridgeInExtData,
+        sender: Address,
+    ) -> Result<(), Error> {
         sender.require_auth();
         soroban_utils::extend_instance(env);
         let cfg = config(env)?;
         let modulus = bn256_modulus(env);
 
-        if !env.storage().persistent().has(&BridgeKey::RemoteRoot(proof.remote_root.clone())) {
+        if !env
+            .storage()
+            .persistent()
+            .has(&BridgeKey::RemoteRoot(proof.remote_root.clone()))
+        {
             return Err(Error::UnknownRemoteRoot);
         }
         let claim_key = BridgeKey::ClaimNullifier(proof.claim_nullifier.clone());
@@ -616,11 +769,18 @@ impl PoolGvkContract {
         if Self::hash_bridge_in_ext(env, &ext_data)? != proof.ext_data_hash {
             return Err(Error::WrongExtHash);
         }
-        let deadline_at = proof.deadline_bucket.checked_mul(3600).ok_or(Error::Overflow)?;
+        let deadline_at = proof
+            .deadline_bucket
+            .checked_mul(3600)
+            .ok_or(Error::Overflow)?;
         if env.ledger().timestamp() >= deadline_at {
             return Err(Error::DeadlinePassed);
         }
-        for v in [&proof.claim_nullifier, &proof.output_commitment0, &proof.output_commitment1] {
+        for v in [
+            &proof.claim_nullifier,
+            &proof.output_commitment0,
+            &proof.output_commitment1,
+        ] {
             Self::validate_bn256_public_input(v, &modulus)?;
         }
         Self::check_cts(&proof.ciphertexts, 2, &modulus)?;
@@ -654,15 +814,37 @@ impl PoolGvkContract {
         verify(env, &cfg.bridge_in_verifier, proof.proof, inputs)?;
 
         set_flag(env, &claim_key);
-        let (idx0, idx1) = pool_core::merkle_with_history::MerkleTreeWithHistory::insert_two_leaves(
-            env,
-            proof.output_commitment0.clone(),
-            proof.output_commitment1.clone(),
-        )?;
-        let ct = |i: u32| proof.ciphertexts.get(i).expect("ciphertext count checked above");
-        NewCommitmentEvent { commitment: proof.output_commitment0, index: idx0, encrypted_output: ext_data.encrypted_output0, gvk_ciphertext: ct(0) }.publish(env);
-        NewCommitmentEvent { commitment: proof.output_commitment1, index: idx1, encrypted_output: ext_data.encrypted_output1, gvk_ciphertext: ct(1) }.publish(env);
-        BridgeInEvent { claim_nullifier: proof.claim_nullifier, remote_root: proof.remote_root }.publish(env);
+        let (idx0, idx1) =
+            pool_core::merkle_with_history::MerkleTreeWithHistory::insert_two_leaves(
+                env,
+                proof.output_commitment0.clone(),
+                proof.output_commitment1.clone(),
+            )?;
+        let ct = |i: u32| {
+            proof
+                .ciphertexts
+                .get(i)
+                .expect("ciphertext count checked above")
+        };
+        NewCommitmentEvent {
+            commitment: proof.output_commitment0,
+            index: idx0,
+            encrypted_output: ext_data.encrypted_output0,
+            gvk_ciphertext: ct(0),
+        }
+        .publish(env);
+        NewCommitmentEvent {
+            commitment: proof.output_commitment1,
+            index: idx1,
+            encrypted_output: ext_data.encrypted_output1,
+            gvk_ciphertext: ct(1),
+        }
+        .publish(env);
+        BridgeInEvent {
+            claim_nullifier: proof.claim_nullifier,
+            remote_root: proof.remote_root,
+        }
+        .publish(env);
         Ok(())
     }
 
@@ -688,12 +870,33 @@ impl PoolGvkContract {
         extend_persistent(env, &key);
         let zero = U256::from_u32(env, 0);
         let (idx0, idx1) =
-            pool_core::merkle_with_history::MerkleTreeWithHistory::insert_two_leaves(env, m.refund_commitment.clone(), zero.clone())?;
+            pool_core::merkle_with_history::MerkleTreeWithHistory::insert_two_leaves(
+                env,
+                m.refund_commitment.clone(),
+                zero.clone(),
+            )?;
         // The refund note's GVK ciphertext and delivery payload were published
         // in BridgeOutEvent; these events keep the note tree reconstructible.
-        NewCommitmentEvent { commitment: m.refund_commitment.clone(), index: idx0, encrypted_output: Bytes::new(env), gvk_ciphertext: zero_ciphertext(env) }.publish(env);
-        NewCommitmentEvent { commitment: zero, index: idx1, encrypted_output: Bytes::new(env), gvk_ciphertext: zero_ciphertext(env) }.publish(env);
-        BridgeRefundedEvent { bridge_message, refund_commitment: m.refund_commitment, index: idx0 }.publish(env);
+        NewCommitmentEvent {
+            commitment: m.refund_commitment.clone(),
+            index: idx0,
+            encrypted_output: Bytes::new(env),
+            gvk_ciphertext: zero_ciphertext(env),
+        }
+        .publish(env);
+        NewCommitmentEvent {
+            commitment: zero,
+            index: idx1,
+            encrypted_output: Bytes::new(env),
+            gvk_ciphertext: zero_ciphertext(env),
+        }
+        .publish(env);
+        BridgeRefundedEvent {
+            bridge_message,
+            refund_commitment: m.refund_commitment,
+            index: idx0,
+        }
+        .publish(env);
         Ok(())
     }
 
@@ -720,17 +923,28 @@ impl PoolGvkContract {
     }
 
     pub fn is_claimed(env: &Env, claim_nullifier: U256) -> bool {
-        env.storage().persistent().has(&BridgeKey::ClaimNullifier(claim_nullifier))
+        env.storage()
+            .persistent()
+            .has(&BridgeKey::ClaimNullifier(claim_nullifier))
     }
 
     pub fn get_pending_message(env: &Env, bridge_message: U256) -> Option<PendingMessage> {
-        env.storage().persistent().get(&BridgeKey::Pending(bridge_message))
+        env.storage()
+            .persistent()
+            .get(&BridgeKey::Pending(bridge_message))
     }
 
     /// The digest the attester signs (B12).
-    pub fn attestation_digest(env: &Env, bridge_message: U256, status: u32) -> Result<BytesN<32>, Error> {
+    pub fn attestation_digest(
+        env: &Env,
+        bridge_message: U256,
+        status: u32,
+    ) -> Result<BytesN<32>, Error> {
         let status = u8::try_from(status).map_err(|_| Error::InvalidAttestation)?;
-        Ok(env.crypto().keccak256(&Self::attestation_message(env, &bridge_message, status)).into())
+        Ok(env
+            .crypto()
+            .keccak256(&Self::attestation_message(env, &bridge_message, status))
+            .into())
     }
 
     /// SPP's transact ext-data hash for this pool (a read-only helper for
@@ -739,11 +953,17 @@ impl PoolGvkContract {
         Ok(super::hash_ext_data(env, &ext_data, &Self::get_token(env)?))
     }
 
-    pub fn hash_bridge_out_ext_data(env: &Env, ext_data: BridgeOutExtData) -> Result<BytesN<32>, Error> {
+    pub fn hash_bridge_out_ext_data(
+        env: &Env,
+        ext_data: BridgeOutExtData,
+    ) -> Result<BytesN<32>, Error> {
         Self::hash_bridge_out_ext(env, &ext_data)
     }
 
-    pub fn hash_bridge_in_ext_data(env: &Env, ext_data: BridgeInExtData) -> Result<BytesN<32>, Error> {
+    pub fn hash_bridge_in_ext_data(
+        env: &Env,
+        ext_data: BridgeInExtData,
+    ) -> Result<BytesN<32>, Error> {
         Self::hash_bridge_in_ext(env, &ext_data)
     }
 }
