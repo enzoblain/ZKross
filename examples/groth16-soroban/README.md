@@ -74,7 +74,7 @@ you deploy your own contract with them. `contract/fixtures/` keeps one key and o
 
 | Tool | Version used | Needed for |
 |---|---|---|
-| Node.js | 20.19 or later | proving, the page, the encoder tests |
+| Node.js | 20.19, 22.13 or later | proving, the page, the encoder tests |
 | Rust | 1.97.1 with the `wasm32v1-none` target (`contract/rust-toolchain.toml` installs it through rustup) | the contract |
 | [Stellar CLI](https://developers.stellar.org/docs/tools/cli) | 28.1.0 | building and deploying the contract |
 | [Circom](https://docs.circom.io/getting-started/installation/) | 2.2.3 | `npm run setup` (`cargo install --locked --git https://github.com/iden3/circom --tag v2.2.3 circom`) |

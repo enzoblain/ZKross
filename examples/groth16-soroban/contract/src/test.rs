@@ -188,8 +188,8 @@ fn record_requires_the_sender_signature() {
 
 #[test]
 fn a_failed_record_stores_nothing() {
-    // The proof is checked before anything is written: a rejected call
-    // leaves the statement free to be recorded with a valid proof.
+    // A rejected call leaves no record (the host rolls back every write of a
+    // failed call), so the statement can still be recorded with a valid proof.
     let env = Env::default();
     env.mock_all_auths();
     let client = setup(&env);
