@@ -10,8 +10,8 @@ import {IGroth16Verifier} from "../../src/interfaces/IGroth16Verifier.sol";
 /// proving keys.
 contract StrictMockVerifier is IGroth16Verifier {
     mapping(bytes32 => bool) public accepted;
-    uint256 public calls;
 
+    /// Registers `proof` with `publicInputs` as valid.
     function expect(uint256[8] calldata proof, uint256[] calldata publicInputs) external {
         accepted[keccak256(abi.encode(proof, publicInputs))] = true;
     }

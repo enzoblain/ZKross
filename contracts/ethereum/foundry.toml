@@ -17,4 +17,23 @@ fs_permissions = [
   { access = "read", path = "../../spp/deployments" },
 ]
 
-# See more config options https://github.com/foundry-rs/foundry/blob/master/crates/config/README.md#all-options
+# Generated files keep their generator's layout: snarkjs writes the three
+# verifiers, scripts/poseidon2/ writes Poseidon2 and the zero hashes.
+# Reformatting them would make a regenerated file show as a diff.
+[fmt]
+ignore = [
+  "src/verifiers/BridgeInVerifier.sol",
+  "src/verifiers/BridgeOutVerifier.sol",
+  "src/verifiers/PolicyTx22GvkTVerifier.sol",
+  "src/Poseidon2.sol",
+  "src/MerkleZeroHashes.sol",
+]
+
+[lint]
+ignore = [
+  "src/verifiers/BridgeInVerifier.sol",
+  "src/verifiers/BridgeOutVerifier.sol",
+  "src/verifiers/PolicyTx22GvkTVerifier.sol",
+  "src/Poseidon2.sol",
+  "src/MerkleZeroHashes.sol",
+]

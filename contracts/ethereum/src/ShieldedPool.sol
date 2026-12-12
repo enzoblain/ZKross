@@ -5,6 +5,8 @@ import {IGroth16Verifier} from "./interfaces/IGroth16Verifier.sol";
 import {MerkleTreeWithHistory} from "./MerkleTreeWithHistory.sol";
 import {MerkleTreeLib} from "./MerkleTreeLib.sol";
 
+/// The two ERC-20 calls the pool makes. Return values are checked by
+/// `_safeCall`, which also accepts tokens that return nothing.
 interface IERC20Minimal {
     function transfer(address to, uint256 amount) external returns (bool);
     function transferFrom(address from, address to, uint256 amount) external returns (bool);
@@ -27,6 +29,7 @@ interface IERC20Minimal {
 /// `refund`, `addLiquidity`) follows docs/spec.md Part B.
 contract ShieldedPool is MerkleTreeWithHistory {
     using MerkleTreeLib for MerkleTreeLib.Tree;
+
     // ========== Types ==========
 
     /// GVK mode: only output notes are encrypted under the admin view key.
@@ -95,7 +98,9 @@ contract ShieldedPool is MerkleTreeWithHistory {
         uint256 remoteChainId;
         /// `asset_id` of this pool's token (B2; USDC = 1).
         uint256 assetId;
+        /// Verifier for the `bridge_out` circuit (46 public inputs).
         IGroth16Verifier bridgeOutVerifier;
+        /// Verifier for the `bridge_in` circuit (23 public inputs).
         IGroth16Verifier bridgeInVerifier;
     }
 
@@ -114,9 +119,12 @@ contract ShieldedPool is MerkleTreeWithHistory {
         GvkCiphertext[] ciphertexts;
     }
 
+    /// `bridgeOut` external data, bound to the proof by `hashBridgeOutExtData`.
     struct BridgeOutExtData {
+        /// Change notes 0 and 1, encrypted to their owner.
         bytes encryptedOutput0;
         bytes encryptedOutput1;
+        /// Refund note, encrypted to the sender.
         bytes encryptedRefund;
         /// B10 payload for the recipient.
         bytes encryptedBridgeMessage;
@@ -134,11 +142,15 @@ contract ShieldedPool is MerkleTreeWithHistory {
         GvkCiphertext[] ciphertexts;
     }
 
+    /// `bridgeIn` external data, bound to the proof by `hashBridgeInExtData`:
+    /// the two new notes, encrypted to the recipient.
     struct BridgeInExtData {
         bytes encryptedOutput0;
         bytes encryptedOutput1;
     }
 
+    /// Life cycle of a message sent from this pool: `Pending` from `bridgeOut`,
+    /// then exactly one of `Finalized` or `Refunded` after the deadline.
     enum BridgeStatus {
         None,
         Pending,
@@ -156,44 +168,73 @@ contract ShieldedPool is MerkleTreeWithHistory {
 
     // ========== Errors (SPP's `pool_gvk::Error`) ==========
 
+    /// The caller is not the admin (or not the pending admin in `acceptAdmin`).
     error NotAuthorized();
+    /// `extAmount` is out of range, over the deposit cap, or does not match
+    /// `publicAmount`.
     error WrongExtAmount();
+    /// The verifier refused the proof, or reverted.
     error InvalidProof();
+    /// The proof's root is not in the note tree's root history.
     error UnknownRoot();
+    /// An input nullifier was already spent.
     error AlreadySpentNullifier();
+    /// `extDataHash` does not match the hash of the external data sent.
     error WrongExtHash();
+    /// A public input is not below the BN254 scalar field size.
     error NonCanonicalPublicInput();
+    /// The constructor's GVK mode is neither VIEW_ONLY nor TRACEABLE.
     error InvalidGvkMode();
+    /// The number of GVK ciphertexts does not fit the operation and mode.
     error WrongGvkCiphertextCount();
+    /// The constructor's admin view key is non-canonical or has `x == 0`.
     error InvalidAdminViewKey();
+    /// A deposit was attempted while deposits are paused.
     error DepositsPaused();
+    /// No admin transfer is pending.
     error NoPendingAdmin();
+    /// A token call failed, returned false, or the token has no code.
     error TokenTransferFailed();
+
     // Bridge errors
+
+    /// The constructor's bridge configuration has a zero or out-of-range field.
     error InvalidBridgeConfig();
+    /// The caller is not the root poster.
     error NotRootPoster();
+    /// The remote root was never posted (or is zero, in `postRemoteRoot`).
     error UnknownRemoteRoot();
+    /// The claim nullifier was already used by a `bridgeIn`.
     error AlreadyClaimed();
+    /// A message with this `C` was already sent from this pool.
     error BridgeMessageExists();
+    /// The deadline bucket is not 2 to 48 hours ahead.
     error InvalidDeadline();
+    /// The message's deadline has passed: it can only be refunded at the source.
     error DeadlinePassed();
+    /// The message is unknown, or already finalized or refunded.
     error NotPending();
+    /// The deadline plus `REFUND_GRACE` has not passed yet.
     error TooEarly();
+    /// The attestation is malformed, high-s, or not signed by the attester.
     error InvalidAttestation();
 
     // ========== Events ==========
 
     /// SPP's `NewCommitmentEvent`.
-    event NewCommitment(
-        uint256 indexed commitment, uint32 index, bytes encryptedOutput, GvkCiphertext gvkCiphertext
-    );
+    event NewCommitment(uint256 indexed commitment, uint32 index, bytes encryptedOutput, GvkCiphertext gvkCiphertext);
     /// SPP's `NewNullifierEvent`. SPP's `Option<GvkCiphertext>` becomes
     /// `hasGvkCiphertext` plus a zeroed ciphertext when absent (VIEW_ONLY).
     event NewNullifier(uint256 indexed nullifier, bool hasGvkCiphertext, GvkCiphertext gvkCiphertext);
+    /// The deposit pause flag changed.
     event DepositPauseChanged(bool paused);
+    /// A pause or unpause call left the flag as it was (SPP emits it too).
     event DepositPauseRepeated(bool paused);
+    /// `updateAdmin` proposed `pendingAdmin`.
     event AdminTransferProposed(address admin, address pendingAdmin);
+    /// `cancelAdminTransfer` withdrew the proposal.
     event AdminTransferCancelled(address admin, address pendingAdmin);
+    /// `acceptAdmin` installed `newAdmin`.
     event AdminTransferAccepted(address oldAdmin, address newAdmin);
     /// A bridge message appended to the outbox. The refund note's and `C`'s
     /// GVK ciphertexts are for the admin; the encrypted payloads are for the
@@ -208,17 +249,28 @@ contract ShieldedPool is MerkleTreeWithHistory {
         bytes encryptedRefund,
         bytes encryptedBridgeMessage
     );
+    /// A bridge message from the paired chain was claimed; its notes are in
+    /// the two `NewCommitment` events emitted just before.
     event BridgeIn(uint256 indexed claimNullifier, uint256 remoteRoot);
+    /// The root poster recorded a root of the paired chain's outbox.
     event RemoteRootPosted(uint256 indexed root);
+    /// A message sent from this pool was claimed on the paired chain.
     event BridgeFinalized(uint256 indexed bridgeMessage);
+    /// A message sent from this pool expired unclaimed; its refund note is at
+    /// leaf `index` of the note tree.
     event BridgeRefunded(uint256 indexed bridgeMessage, uint256 refundCommitment, uint32 index);
+    /// The admin added `amount` of liquidity.
     event LiquidityAdded(address indexed from, uint256 amount);
 
     // ========== State ==========
 
+    /// The pool's ERC-20 (Circle's USDC on Sepolia).
     IERC20Minimal public immutable token;
+    /// Verifier for the pool circuit (`policy_tx_2_2_gvk_T` when TRACEABLE).
     IGroth16Verifier public immutable verifier;
+    /// Largest deposit one `transact` may make, in token units.
     uint256 public immutable maximumDepositAmount;
+    /// VIEW_ONLY or TRACEABLE.
     uint32 public immutable gvkMode;
     /// Admin view key `D`, fixed at construction with no setter: an admin
     /// transfer moves only the admin address.
@@ -227,8 +279,11 @@ contract ShieldedPool is MerkleTreeWithHistory {
     /// Privacy key derivation domain. Immutable.
     string internal kdfDomain;
 
+    /// Pauses deposits, adds liquidity and proposes the next admin.
     address internal admin;
+    /// Proposed next admin, or address(0).
     address internal pendingAdmin;
+    /// True while deposits are paused.
     bool internal paused;
     /// Spent nullifiers.
     mapping(uint256 => bool) internal nullifierSpent;
@@ -247,6 +302,7 @@ contract ShieldedPool is MerkleTreeWithHistory {
     /// Upper bound of a low-s secp256k1 signature (B12).
     uint256 internal constant SECP256K1_HALF_N = 0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF5D576E7357A4501DDFE92F46681B20A0;
 
+    // The bridge configuration, field for field as in `BridgeConfig`.
     address public immutable rootPoster;
     address public immutable attester;
     uint256 public immutable remoteChainId;
@@ -254,9 +310,13 @@ contract ShieldedPool is MerkleTreeWithHistory {
     IGroth16Verifier public immutable bridgeOutVerifier;
     IGroth16Verifier public immutable bridgeInVerifier;
 
+    /// Messages sent from this pool, as leaf pairs (C, 0) (B6).
     MerkleTreeLib.Tree internal outboxTree;
+    /// Messages sent from this pool, by `C`.
     mapping(uint256 => PendingMessage) internal pendingMessages;
+    /// Claim nullifiers of messages received from the paired chain.
     mapping(uint256 => bool) internal claimNullifierSpent;
+    /// Outbox roots of the paired chain posted by the root poster.
     mapping(uint256 => bool) internal knownRemoteRoot;
 
     // ========== Constructor and getters ==========
@@ -306,36 +366,44 @@ contract ShieldedPool is MerkleTreeWithHistory {
         if (key.x == 0) revert InvalidAdminViewKey();
     }
 
+    /// The admin view key `D` every proof is checked against.
     function getAdminViewKey() external view returns (BabyJubJubPoint memory) {
         return BabyJubJubPoint(adminViewKeyX, adminViewKeyY);
     }
 
+    /// SPP's `get_gvk_mode`; same value as `gvkMode`.
     function getGvkMode() external view returns (uint32) {
         return gvkMode;
     }
 
+    /// The privacy key derivation domain wallets use for this pool.
     function getKdfDomain() external view returns (string memory) {
         return kdfDomain;
     }
 
+    /// True while deposits are paused.
     function depositsPaused() public view returns (bool) {
         return paused;
     }
 
+    /// The note tree's latest root.
     function getRoot() external view returns (uint256) {
         return _getLastRoot();
     }
 
+    /// True if `root` is in the note tree's root history.
     function isKnownRoot(uint256 root) external view returns (bool) {
         return _isKnownRoot(root);
     }
 
+    /// True if `nullifier` was spent by `transact` or `bridgeOut`.
     function isSpent(uint256 nullifier) public view returns (bool) {
         return nullifierSpent[nullifier];
     }
 
     // ========== Admin ==========
 
+    /// Reverts with NotAuthorized unless the caller is the admin.
     modifier onlyAdmin() {
         if (msg.sender != admin) revert NotAuthorized();
         _;
@@ -367,6 +435,7 @@ contract ShieldedPool is MerkleTreeWithHistory {
         emit AdminTransferAccepted(old, pending);
     }
 
+    /// The current admin.
     function getAdmin() external view returns (address) {
         return admin;
     }
@@ -382,6 +451,7 @@ contract ShieldedPool is MerkleTreeWithHistory {
         _setDepositsPaused(true);
     }
 
+    /// Resumes deposits. A no-op call emits `DepositPauseRepeated`.
     function unpauseDeposits() external onlyAdmin {
         _setDepositsPaused(false);
     }
@@ -437,7 +507,12 @@ contract ShieldedPool is MerkleTreeWithHistory {
     function hashBridgeInExtData(BridgeInExtData calldata ext) public view returns (bytes32) {
         bytes32 digest = keccak256(
             abi.encode(
-                "zkross.bridge_in.v1", block.chainid, address(this), address(token), ext.encryptedOutput0, ext.encryptedOutput1
+                "zkross.bridge_in.v1",
+                block.chainid,
+                address(this),
+                address(token),
+                ext.encryptedOutput0,
+                ext.encryptedOutput1
             )
         );
         return bytes32(uint256(digest) % FIELD_SIZE);
@@ -448,7 +523,10 @@ contract ShieldedPool is MerkleTreeWithHistory {
     /// `-2^248 < ext_amount < 2^248`.
     function _calculatePublicAmount(int256 extAmount) internal pure returns (uint256) {
         if (extAmount >= MAX_EXT_AMOUNT || extAmount <= -MAX_EXT_AMOUNT) revert WrongExtAmount();
+        // Lint: the range check above bounds |extAmount| below 2^248.
+        // forge-lint: disable-next-line(unsafe-typecast)
         if (extAmount >= 0) return uint256(extAmount);
+        // forge-lint: disable-next-line(unsafe-typecast)
         return FIELD_SIZE - uint256(-extAmount);
     }
 
@@ -456,6 +534,8 @@ contract ShieldedPool is MerkleTreeWithHistory {
     /// so an amount valid on one chain is valid on the other.
     function _toI128NonNeg(int256 v) internal pure returns (uint256) {
         if (v < 0 || v > type(int128).max) revert WrongExtAmount();
+        // Lint: 0 <= v <= int128 max, checked above.
+        // forge-lint: disable-next-line(unsafe-typecast)
         return uint256(v);
     }
 
@@ -468,10 +548,14 @@ contract ShieldedPool is MerkleTreeWithHistory {
         if (proof.inputGvkCiphertexts.length != expectedInputs) revert WrongGvkCiphertextCount();
     }
 
+    /// Reverts with NonCanonicalPublicInput unless `v < r`.
     function _checkCanonical(uint256 v) private pure {
+        // Lint: one bad input refuses the whole call, as in SPP.
+        // forge-lint: disable-next-line(require-revert-in-loop)
         if (v >= FIELD_SIZE) revert NonCanonicalPublicInput();
     }
 
+    /// `_checkCanonical` on every coordinate of a ciphertext.
     function _checkCanonical(GvkCiphertext calldata ct) private pure {
         _checkCanonical(ct.r.x);
         _checkCanonical(ct.r.y);
@@ -557,11 +641,8 @@ contract ShieldedPool is MerkleTreeWithHistory {
         }
     }
 
-    function _ciphertext(Proof calldata proof, uint256 i, uint256 nIn)
-        private
-        pure
-        returns (GvkCiphertext calldata)
-    {
+    /// The `i`-th ciphertext in circuit order: input notes, then output notes.
+    function _ciphertext(Proof calldata proof, uint256 i, uint256 nIn) private pure returns (GvkCiphertext calldata) {
         return i < nIn ? proof.inputGvkCiphertexts[i] : proof.outputGvkCiphertexts[i - nIn];
     }
 
@@ -576,6 +657,8 @@ contract ShieldedPool is MerkleTreeWithHistory {
         uint256 depositAmount = 0;
         if (extData.extAmount > 0) {
             if (paused) revert DepositsPaused();
+            // Lint: extAmount > 0 here.
+            // forge-lint: disable-next-line(unsafe-typecast)
             if (uint256(extData.extAmount) > maximumDepositAmount) revert WrongExtAmount();
             depositAmount = _toI128NonNeg(extData.extAmount);
         }
@@ -586,6 +669,7 @@ contract ShieldedPool is MerkleTreeWithHistory {
         // 3. Nullifier checks. Duplicate nullifiers within one proof are
         // refused by the circuit, as in SPP.
         for (uint256 i = 0; i < proof.inputNullifiers.length; i++) {
+            // forge-lint: disable-next-line(require-revert-in-loop)
             if (nullifierSpent[proof.inputNullifiers[i]]) revert AlreadySpentNullifier();
         }
 
@@ -634,6 +718,7 @@ contract ShieldedPool is MerkleTreeWithHistory {
 
     // ========== Bridge (docs/spec.md Part B) ==========
 
+    /// Reverts with NotRootPoster unless the caller is the root poster.
     modifier onlyRootPoster() {
         if (msg.sender != rootPoster) revert NotRootPoster();
         _;
@@ -665,6 +750,8 @@ contract ShieldedPool is MerkleTreeWithHistory {
             revert AlreadySpentNullifier();
         }
         if (hashBridgeOutExtData(ext) != p.extDataHash) revert WrongExtHash();
+        // Lint: hours since 1970 fit in 64 bits.
+        // forge-lint: disable-next-line(unsafe-typecast)
         uint64 nowHour = uint64(block.timestamp / 3600);
         if (p.deadlineBucket < nowHour + MIN_DEADLINE_HOURS || p.deadlineBucket > nowHour + MAX_DEADLINE_HOURS) {
             revert InvalidDeadline();
@@ -741,6 +828,8 @@ contract ShieldedPool is MerkleTreeWithHistory {
         if (!knownRemoteRoot[p.remoteRoot]) revert UnknownRemoteRoot();
         if (claimNullifierSpent[p.claimNullifier]) revert AlreadyClaimed();
         if (hashBridgeInExtData(ext) != p.extDataHash) revert WrongExtHash();
+        // Lint: deadlines are whole hours; validator drift is seconds.
+        // forge-lint: disable-next-line(block-timestamp)
         if (block.timestamp >= uint256(p.deadlineBucket) * 3600) revert DeadlinePassed();
         if (p.ciphertexts.length != 2) revert WrongGvkCiphertextCount();
         _checkCanonical(p.claimNullifier);
@@ -821,23 +910,23 @@ contract ShieldedPool is MerkleTreeWithHistory {
         emit BridgeRefunded(bridgeMessage, m.refundCommitment, idx0);
     }
 
+    /// Checks shared by `finalize` and `refund`: the message is pending, its
+    /// deadline plus `REFUND_GRACE` has passed, and the attester signed
+    /// `status` for it. Returns the message for the caller to update.
     function _settle(uint256 bridgeMessage, uint8 status, bytes calldata attestation)
         private
         returns (PendingMessage storage m)
     {
         m = pendingMessages[bridgeMessage];
         if (m.status != BridgeStatus.Pending) revert NotPending();
+        // forge-lint: disable-next-line(block-timestamp)
         if (block.timestamp < uint256(m.deadlineBucket) * 3600 + REFUND_GRACE) revert TooEarly();
         if (!_isValidAttestation(bridgeMessage, status, attestation)) revert InvalidAttestation();
     }
 
     /// B12: `attester` signed keccak256("ZKROSS-ATTEST-v1" ‖ src_chain ‖ pool ‖
     /// C ‖ status) as r ‖ s ‖ v with low s.
-    function _isValidAttestation(uint256 bridgeMessage, uint8 status, bytes calldata sig)
-        private
-        view
-        returns (bool)
-    {
+    function _isValidAttestation(uint256 bridgeMessage, uint8 status, bytes calldata sig) private view returns (bool) {
         if (sig.length != 65) return false;
         bytes32 r = bytes32(sig[0:32]);
         bytes32 s = bytes32(sig[32:64]);
@@ -852,33 +941,44 @@ contract ShieldedPool is MerkleTreeWithHistory {
     function attestationDigest(uint256 bridgeMessage, uint8 status) public view returns (bytes32) {
         return keccak256(
             abi.encodePacked(
-                "ZKROSS-ATTEST-v1", bytes32(block.chainid), bytes32(uint256(uint160(address(this)))), bytes32(bridgeMessage), status
+                "ZKROSS-ATTEST-v1",
+                bytes32(block.chainid),
+                bytes32(uint256(uint160(address(this)))),
+                bytes32(bridgeMessage),
+                status
             )
         );
     }
 
     // Bridge getters
 
+    /// The outbox tree's latest root, which the root poster copies to the
+    /// paired chain.
     function getOutboxRoot() external view returns (uint256) {
         return outboxTree.getLastRoot();
     }
 
+    /// True if `root` is in the outbox tree's root history.
     function isKnownOutboxRoot(uint256 root) external view returns (bool) {
         return outboxTree.isKnownRoot(root);
     }
 
+    /// Next free leaf of the outbox tree.
     function outboxNextIndex() external view returns (uint64) {
         return outboxTree.nextIndex;
     }
 
+    /// True if the root poster posted `root`.
     function isKnownRemoteRoot(uint256 root) external view returns (bool) {
         return knownRemoteRoot[root];
     }
 
+    /// True if a `bridgeIn` used `claimNullifier`.
     function isClaimed(uint256 claimNullifier) external view returns (bool) {
         return claimNullifierSpent[claimNullifier];
     }
 
+    /// A message sent from this pool; all zero (status None) if unknown.
     function getPendingMessage(uint256 bridgeMessage) external view returns (PendingMessage memory) {
         return pendingMessages[bridgeMessage];
     }
