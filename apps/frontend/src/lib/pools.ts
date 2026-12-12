@@ -22,6 +22,7 @@ import {
 import type { Hex, Proved } from './zk/types'
 
 export type BridgeStatus = 'none' | 'pending' | 'finalized' | 'refunded'
+/** Both pools' `BridgeStatus` values, by number (docs/spec.md B12); Stellar returns no message for 'none'. */
 const STATUS: BridgeStatus[] = ['none', 'pending', 'finalized', 'refunded']
 
 type Sent = { hash: string }

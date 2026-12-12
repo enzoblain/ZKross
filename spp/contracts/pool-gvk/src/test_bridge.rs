@@ -13,8 +13,8 @@ extern crate std;
 
 use crate::{
     BridgeConfig, BridgeFinalizedEvent, BridgeInEvent, BridgeInExtData, BridgeInProof,
-    BridgeOutEvent, BridgeOutExtData, BridgeOutProof, BridgeRefundedEvent, Error, ExtData,
-    LiquidityAddedEvent, NewCommitmentEvent, NewNullifierEvent, PoolGvkContract,
+    BridgeOutEvent, BridgeOutExtData, BridgeOutProof, BridgeRefundedEvent, BridgeStatus, Error,
+    ExtData, LiquidityAddedEvent, NewCommitmentEvent, NewNullifierEvent, PoolGvkContract,
     PoolGvkContractClient, Proof, RemoteRootPostedEvent,
     gvk::{BabyJubJubPoint, GvkCiphertext, TRACEABLE},
     pool_gvk::DataKey,
@@ -28,7 +28,8 @@ use ark_ff::PrimeField;
 use contract_types::{Groth16Error, Groth16Proof};
 use k256::ecdsa::SigningKey;
 use soroban_sdk::{
-    Address, Bytes, BytesN, Env, I256, String, U256, Vec, contract, contractimpl, contracttype,
+    Address, Bytes, BytesN, Env, I256, IntoVal, String, TryFromVal, U256, Val, Vec, contract,
+    contractimpl, contracttype,
     crypto::bn254::Bn254Fr,
     events::Event as _,
     testutils::{Address as _, Events as _, Ledger as _, storage::Persistent as _},
@@ -445,6 +446,21 @@ pub(crate) fn err<T>(
 
 // ========== Configuration ==========
 
+/// Clients read `PendingMessage::status` as a number: the enum must stay a
+/// `u32` with the Ethereum pool's `BridgeStatus` values.
+#[test]
+fn bridge_status_is_stored_as_the_ethereum_u32_values() {
+    let env = Env::default();
+    for (status, n) in [
+        (BridgeStatus::Pending, 1u32),
+        (BridgeStatus::Finalized, 2),
+        (BridgeStatus::Refunded, 3),
+    ] {
+        let val: Val = status.into_val(&env);
+        assert_eq!(u32::try_from_val(&env, &val), Ok(n));
+    }
+}
+
 #[test]
 fn init_bridge_stores_the_config_and_the_chain_id_matches_spec() {
     let c = ctx();
@@ -687,7 +703,7 @@ fn bridge_out_spends_and_appends_to_the_outbox_like_spp_and_ethereum() {
     let m = c.pool.get_pending_message(&msg).expect("pending");
     assert_eq!(
         (m.status, m.deadline_bucket, m.outbox_index),
-        (1, p.deadline_bucket, 0)
+        (BridgeStatus::Pending, p.deadline_bucket, 0)
     );
     assert_eq!(m.refund_commitment, U256::from_u32(&c.env, 0x13));
 }
@@ -1096,7 +1112,10 @@ fn refund_inserts_the_refund_note() {
     let before = c.pool.get_root();
     c.pool
         .refund(&msg, &sign(&c, &c.attester, &c.pool, &msg, 1));
-    assert_eq!(c.pool.get_pending_message(&msg).expect("pending").status, 3);
+    assert_eq!(
+        c.pool.get_pending_message(&msg).expect("pending").status,
+        BridgeStatus::Refunded
+    );
     let after = c.pool.get_root();
     assert_ne!(before, after);
 
@@ -1159,7 +1178,10 @@ fn finalize_settles_a_claimed_message() {
     let root = c.pool.get_root();
     c.pool
         .finalize(&msg, &sign(&c, &c.attester, &c.pool, &msg, 2));
-    assert_eq!(c.pool.get_pending_message(&msg).expect("pending").status, 2);
+    assert_eq!(
+        c.pool.get_pending_message(&msg).expect("pending").status,
+        BridgeStatus::Finalized
+    );
     assert_eq!(c.pool.get_root(), root, "finalize inserts nothing");
 }
 
