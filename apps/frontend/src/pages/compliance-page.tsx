@@ -50,7 +50,7 @@ const roles = [
 const flow = [
   ['01', 'Contracts enforce encryption', 'Every relevant proof uses the pool’s configured Global View Key public key.'],
   ['02', 'Ciphertexts stay public', 'Observers see commitments, nullifiers, roots, and encrypted note data—not plaintext note ownership.'],
-  ['03', 'Admin decrypts off-app', 'The Global View Key holder uses the separate SPP audit/admin tooling in a controlled environment.'],
+  ['03', 'Admin decrypts in memory', 'The Global View Key holder pastes the key into the Admin page, which decrypts in the browser and never stores or sends it.'],
   ['04', 'Bridge legs are linked', 'The admin decrypts the claim secret, derives the claim nullifier, and finds the matching destination claim.'],
   ['05', 'Evidence is exported', 'An auditor receives the minimum required report through an external legal and access-control process.'],
 ]
@@ -58,7 +58,7 @@ const flow = [
 const publicView = [
   'Pool deposits and withdrawals, with public wallet addresses and amounts',
   'Commitments, nullifiers, outbox roots, deadlines, and transaction timestamps',
-  'The wallet paying claim and withdrawal fees until the relayer is used',
+  'The relayer’s account as the sender of bridge outs, claims and withdrawals',
 ]
 
 const adminView = [
@@ -74,17 +74,17 @@ function CompliancePage() {
         <div className="max-w-3xl">
           <p className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-accent"><NetworkRouteMark />Global View Key</p>
           <h1 className="mt-5 text-balance text-4xl font-medium tracking-[-0.055em] sm:text-6xl">Private to the public. Traceable by one authority.</h1>
-          <p className="mt-6 max-w-2xl text-sm leading-6 text-muted sm:text-base sm:leading-7">Zkross uses SPP’s traceable Global View Key model. Zero-knowledge proofs hide notes from public observers while enforcing encryption to one configured administrator key.</p>
+          <p className="mt-6 max-w-2xl text-sm leading-6 text-muted sm:text-base sm:leading-7">ZKross uses SPP’s traceable Global View Key model. Zero-knowledge proofs hide notes from public observers while enforcing encryption to one configured administrator key.</p>
         </div>
         <div className="border-l border-warning/35 pl-5">
           <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-warning">Current trust model</p>
-          <p className="mt-3 text-sm leading-6 text-muted">There is no threshold key, on-chain role approval, or field-scoped decryption in the MVP. The administrator key can decrypt every note.</p>
+          <p className="mt-3 text-sm leading-6 text-muted">There is no threshold key, on-chain role approval, or field-scoped decryption. The administrator key can decrypt every note.</p>
         </div>
       </div>
 
       <div className="mt-10 flex items-start gap-3 rounded-2xl border border-warning/20 bg-warning/[0.045] p-4 text-[11px] leading-5 text-muted">
         <ShieldAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-        <p><strong className="text-foreground">This page never decrypts transaction data.</strong> No Global View Key private material is loaded into the Zkross frontend. Administrative decryption belongs in a separate, access-controlled audit environment.</p>
+        <p><strong className="text-foreground">This page never decrypts transaction data.</strong> No Global View Key private material is bundled with the ZKross frontend. The Admin page decrypts only with a key pasted into it, held in that page’s memory and never saved or sent.</p>
       </div>
 
       <section className="mt-12 overflow-hidden border-y border-border" aria-labelledby="visibility-title">
@@ -108,7 +108,7 @@ function CompliancePage() {
       </section>
 
       <section className="mt-14" aria-labelledby="roles-title">
-        <div className="max-w-2xl"><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-accent">Real MVP roles</p><h2 id="roles-title" className="mt-3 text-3xl font-medium tracking-[-0.045em]">Who can do what.</h2><p className="mt-4 text-sm leading-6 text-muted">These are protocol capabilities—not job titles invented by the interface.</p></div>
+        <div className="max-w-2xl"><p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-accent">Roles</p><h2 id="roles-title" className="mt-3 text-3xl font-medium tracking-[-0.045em]">Who can do what.</h2><p className="mt-4 text-sm leading-6 text-muted">These are protocol capabilities—not job titles invented by the interface.</p></div>
         <div className="mt-8 grid gap-3 md:grid-cols-2">
           {roles.map((role) => {
             const Icon = role.icon
@@ -139,10 +139,10 @@ function CompliancePage() {
 
       <section className="mt-6 grid gap-4 lg:grid-cols-[1fr_0.72fr]">
         <div className="rounded-3xl border border-border bg-background/35 p-6">
-          <div className="flex items-start gap-3"><LockKeyhole aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" /><div><h2 className="text-sm font-semibold">What is not implemented</h2><p className="mt-2 text-[11px] leading-5 text-muted">ASP allowlists or blocklists, threshold custody, institutional authentication, mandate validation, scoped field grants, and an immutable access log are outside the current MVP. The pools run an open policy.</p></div></div>
+          <div className="flex items-start gap-3"><LockKeyhole aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" /><div><h2 className="text-sm font-semibold">What is not implemented</h2><p className="mt-2 text-[11px] leading-5 text-muted">ASP allowlists or blocklists, threshold custody, institutional authentication, mandate validation, scoped field grants, and an immutable access log are not implemented. The pools run an open policy.</p></div></div>
         </div>
         <a href="https://github.com/NethermindEth/stellar-private-payments/blob/9bc3a78b90c84b144e86af04c9c331a684f528dd/docs/src/global_view_key.md" target="_blank" rel="noreferrer" className="focus-ring group flex items-center justify-between gap-5 rounded-3xl border border-accent/25 bg-accent/[0.055] p-6">
-          <div><p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-accent">SPP reference</p><p className="mt-2 text-sm font-semibold">Read the Global View Key design</p><p className="mt-2 text-[10px] leading-4 text-muted">The separate SPP admin tooling is the base for future Zkross audit operations.</p></div><ExternalLink aria-hidden="true" className="size-4 shrink-0 text-accent transition-transform group-hover:translate-x-1" />
+          <div><p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-accent">SPP reference</p><p className="mt-2 text-sm font-semibold">Read the Global View Key design</p><p className="mt-2 text-[10px] leading-4 text-muted">The model ZKross’s pools and Admin page implement.</p></div><ExternalLink aria-hidden="true" className="size-4 shrink-0 text-accent transition-transform group-hover:translate-x-1" />
         </a>
       </section>
 

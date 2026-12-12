@@ -27,25 +27,26 @@ import {
   DialogHeader,
   DialogTitle,
 } from '../components/ui/dialog'
+import { useIdentity } from '../components/use-identity'
 import { WalletConnectDialog } from '../components/wallet-connect-dialog'
 import { useWallets } from '../components/wallet-context'
-import { formatMessage, formatNote, parseUnits, toNoteAmount } from '../lib/amounts'
-import { createProgress, createTransfer, mergeSteps, runTransfer, settleWatched, type FlowStepId } from '../lib/bridge-flow'
-import { chooseIdentity, identity, type Identity } from '../lib/keys'
-import { chainId, explorer, isDeployed, poolAddress, protocol } from '../lib/config'
-import { networkMeta, otherNetwork, validAddress, type NetworkId, type TransferProgressStep } from '../lib/networks'
+import { BRIDGE_DECIMALS, formatMessage, formatNote, parseUnits, toNoteAmount } from '../lib/amounts'
+import { canResume, createProgress, createTransfer, mergeSteps, runTransfer, settleWatched, type FlowStepId, type FlowUpdate, type TransferProgressStep } from '../lib/bridge-flow'
+import { chainId, explorer, isDeployed, poolAddress, protocol, relayerUrl } from '../lib/config'
+import { networkMeta, otherNetwork, validAddress, type NetworkId } from '../lib/networks'
 import { pools } from '../lib/pools'
-import { RELAYER_URL, relayerHealth } from '../lib/relayer'
+import { relayerHealth } from '../lib/relayer'
 import * as store from '../lib/store'
 import type { Transfer } from '../lib/store'
-import { cn } from '../lib/utils'
-import { truncateAddress } from '../lib/wallet-adapters'
+import { cn, truncateAddress } from '../lib/utils'
 
 type RunStatus = 'idle' | 'running' | 'complete' | 'failed'
 
+/** The latest transfer not finished yet, shown again for resuming. */
 const unfinishedTransfer = () =>
   store.transfers().find((item) => !store.isFinished(item))
 
+/** The explorer links shown under one step of the transfer trace. */
 function stepTransactions(transfer: Transfer | null, step: FlowStepId) {
   if (!transfer) return []
   const source = transfer.from
@@ -90,8 +91,7 @@ function BridgePage() {
     error: string
   }>({ key: '', publicBalance: null, destinationCapacity: null, error: '' })
   const [relayerAccounts, setRelayerAccounts] = useState<Record<NetworkId, string | null> | null | undefined>(undefined)
-  const [id, setId] = useState<Identity | null>(() => identity())
-  const [identityError, setIdentityError] = useState('')
+  const { id, choose: makeIdentity, identityError } = useIdentity()
   // Spendable: the identity's notes. Notes of other keys stay where they are.
   const privateBalance = useSyncExternalStore(
     store.subscribe,
@@ -108,11 +108,12 @@ function BridgePage() {
   // Without a chosen identity, the source wallet becomes it at the first transfer.
   const identityWallet = id ? wallets[id.network] : sourceWallet
   const identityReady = Boolean(identityWallet && (!id || identityWallet.address === id.address))
+  const messageAmount = useMemo(() => parseUnits(amount, BRIDGE_DECIMALS), [amount])
   // The destination wallet is never connected: the user types the address.
-  const recipientValue = recipient
-  const messageAmount = useMemo(() => parseUnits(amount, 6), [amount])
-  const recipientIsValid = keepPrivate || validAddress(to, recipientValue)
-  const deploymentReady = isDeployed(from) && isDeployed(to)
+  const recipientIsValid = keepPrivate || validAddress(to, recipient)
+  const undeployed = [from, to].filter((network) => !isDeployed(network))
+  const deploymentReady = undeployed.length === 0
+  const undeployedLabel = `${undeployed.map((network) => networkMeta[network].shortName).join(' and ')} pool not deployed`
   const readKey = `${from}:${sourceWallet?.address ?? ''}:${to}`
   const publicBalance = liveReads.key === readKey ? liveReads.publicBalance : null
   const destinationCapacity = liveReads.key === readKey ? liveReads.destinationCapacity : null
@@ -123,10 +124,9 @@ function BridgePage() {
   const topUp = needsDeposit && messageAmount ? toNoteAmount(from, messageAmount) - privateBalance : 0n
   // Paid from the private balance: notes merged first when two do not cover it.
   const merges = id && messageAmount && messageAmount > 0n && !needsDeposit ? mergeSteps(store.notes(from, id.pk), toNoteAmount(from, messageAmount)) : null
-  const needsSource = needsDeposit
   const canReview = Boolean(
     identityReady &&
-      (sourceWallet || !needsSource) &&
+      (sourceWallet || !needsDeposit) &&
       messageAmount &&
       messageAmount > 0n &&
       recipientIsValid &&
@@ -175,7 +175,7 @@ function BridgePage() {
   const relayerName = (network: NetworkId) =>
     `The relayer${relayerAccounts?.[network] ? ` (${truncateAddress(relayerAccounts[network]!)})` : ''}`
 
-  const updateProgress = (step: FlowStepId, status: TransferProgressStep['status'], description?: string) => {
+  const updateProgress: FlowUpdate = (step, status, description) => {
     setProgress((current) =>
       current.map((item) =>
         item.id === step ? { ...item, status, description: description ?? item.description } : item,
@@ -203,20 +203,6 @@ function BridgePage() {
     }
   }
 
-  const makeIdentity = async (network: NetworkId) => {
-    const wallet = wallets[network]
-    if (!wallet) return null
-    setIdentityError('')
-    try {
-      const chosen = await chooseIdentity({ network, address: wallet.address })
-      setId(chosen)
-      return chosen
-    } catch (error) {
-      setIdentityError(error instanceof Error ? error.message : String(error))
-      return null
-    }
-  }
-
   const beginTransfer = async () => {
     if (!messageAmount || !canReview) return
     const chosen = id ?? (await makeIdentity(from))
@@ -226,8 +212,8 @@ function BridgePage() {
       to,
       amount: messageAmount,
       identity: chosen,
-      sender: needsSource ? sourceWallet?.address : undefined,
-      recipient: recipientValue.trim(),
+      sender: needsDeposit ? sourceWallet?.address : undefined,
+      recipient: recipient.trim(),
       keepPrivate,
     })
     void execute(next)
@@ -260,14 +246,7 @@ function BridgePage() {
 
   const currentError = identityError || (transfer?.error ?? readError)
   const amountLabel = messageAmount && messageAmount > 0n ? formatMessage(messageAmount) : '0.00'
-  const latestCanResume = Boolean(
-    transfer &&
-      !store.isFinished(transfer) &&
-      wallets[transfer.identity.network]?.address === transfer.identity.address &&
-      (!transfer.sender || sourceWallet?.address === transfer.sender) &&
-      deploymentReady &&
-      runStatus !== 'running',
-  )
+  const latestCanResume = Boolean(transfer && canResume(transfer, wallets) && runStatus !== 'running')
 
   return (
     <div className="page-enter">
@@ -305,7 +284,7 @@ function BridgePage() {
                   const isConnecting = connecting === network
                   const isIdentity = id ? network === id.network : true
                   const isSource = network === from
-                  const role = isIdentity && isSource ? 'Identity · note key + deposit' : isIdentity ? 'Identity · note key' : needsSource ? 'Source · deposit' : 'Source · deposit (not needed: private balance)'
+                  const role = isIdentity && isSource ? 'Identity · note key + deposit' : isIdentity ? 'Identity · note key' : needsDeposit ? 'Source · deposit' : 'Source · deposit (not needed: private balance)'
                   const wrongAccount = id && isIdentity && connection && connection.address !== id.address
                   return (
                     <button
@@ -316,7 +295,7 @@ function BridgePage() {
                     >
                       <NetworkMark network={network} />
                       <span className="min-w-0 flex-1">
-                        <span className={cn('block text-[9px] font-semibold uppercase tracking-[0.1em]', isIdentity || needsSource ? 'text-accent' : 'text-subtle')}>{role}</span>
+                        <span className={cn('block text-[9px] font-semibold uppercase tracking-[0.1em]', isIdentity || needsDeposit ? 'text-accent' : 'text-subtle')}>{role}</span>
                         <span className={cn('mt-1 block truncate text-xs font-medium', wrongAccount ? 'text-warning' : 'text-foreground')}>{wrongAccount ? `Switch to ${truncateAddress(id.address)}` : connection ? truncateAddress(connection.address) : isConnecting ? 'Waiting for wallet…' : `Connect ${networkMeta[network].wallet}${id && isIdentity ? ` (${truncateAddress(id.address)})` : ''}`}</span>
                       </span>
                       {isConnecting ? <LoaderCircle aria-hidden="true" className="size-4 animate-spin text-accent" /> : connection ? <CheckCircle2 aria-hidden="true" className="size-4 text-success" /> : <ArrowRight aria-hidden="true" className="size-4 text-subtle" />}
@@ -341,7 +320,7 @@ function BridgePage() {
                   ))}
               </div>
               <p className="mt-4 rounded-2xl border border-border bg-background/40 p-3 text-[10px] leading-4 text-subtle"><span className="font-medium text-foreground">Sent by the relayer.</span> The bridge out, claim and withdrawal come from the relayer’s own account, so your wallets do not appear on-chain for them. Your wallet only sends a deposit, when your private balance lacks the amount.</p>
-              {relayerDown && <p role="status" className="mt-2 flex items-start gap-1.5 text-[10px] leading-4 text-warning"><AlertTriangle aria-hidden="true" className="mt-0.5 size-3 shrink-0" />The relayer at {RELAYER_URL} is not answering. It sends the claim and withdrawal: start it (services/bridge, npm run service).</p>}
+              {relayerDown && <p role="status" className="mt-2 flex items-start gap-1.5 text-[10px] leading-4 text-warning"><AlertTriangle aria-hidden="true" className="mt-0.5 size-3 shrink-0" />The relayer at {relayerUrl} is not answering. It sends the claim and withdrawal: start it (services/bridge, npm run service).</p>}
             </div>
 
             <div className="overflow-hidden rounded-[1.75rem] border border-border bg-background/55">
@@ -386,9 +365,9 @@ function BridgePage() {
                 {keepPrivate ? <p className="mt-3 text-[10px] leading-4 text-subtle">The USDC stays private on {networkMeta[to].shortName}: nothing is paid to any address. Withdraw it later, any amount to any address, from the Balance page, or bridge it back.</p> : <>
                 <label htmlFor="recipient" className="mt-3 block text-[10px] text-subtle">Public {networkMeta[to].shortName} address that receives the USDC (the relayer claims and pays it)</label>
                 <div className="mt-2 flex items-center rounded-xl border border-border bg-surface/60 px-3 focus-within:border-accent/50">
-                  <input id="recipient" value={recipientValue} disabled={runStatus === 'running'} onChange={(event) => setRecipient(event.target.value)} aria-invalid={recipientValue.length > 0 && !recipientIsValid} className="min-w-0 flex-1 bg-transparent py-3 font-mono text-xs outline-none placeholder:text-subtle disabled:opacity-60" placeholder={to === 'stellar' ? 'G…' : '0x…'} />
+                  <input id="recipient" value={recipient} disabled={runStatus === 'running'} onChange={(event) => setRecipient(event.target.value)} aria-invalid={recipient.length > 0 && !recipientIsValid} className="min-w-0 flex-1 bg-transparent py-3 font-mono text-xs outline-none placeholder:text-subtle disabled:opacity-60" placeholder={to === 'stellar' ? 'G…' : '0x…'} />
                 </div>
-                {recipientValue.length > 0 && !recipientIsValid && <p className="mt-2 text-[10px] text-danger">Enter a valid {networkMeta[to].shortName} public address.</p>}
+                {recipient.length > 0 && !recipientIsValid && <p className="mt-2 text-[10px] text-danger">Enter a valid {networkMeta[to].shortName} public address.</p>}
                 {to === 'stellar' && <p className="mt-2 text-[10px] leading-4 text-subtle">A Stellar address must exist and hold a USDC trustline before it can receive the withdrawal.</p>}
                 </>}
               </div>
@@ -407,7 +386,7 @@ function BridgePage() {
             {!deploymentReady && (
               <div role="status" className="flex items-start gap-3 rounded-2xl border border-warning/20 bg-warning/[0.055] p-4 text-[11px] leading-5 text-muted">
                 <AlertTriangle aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
-                <p><span className="font-medium text-foreground">Sepolia pool is not deployed yet.</span> Contract reads that do not require it remain available, but sending is disabled until `deployments.json` contains `sepolia.zkross`.</p>
+                <p><span className="font-medium text-foreground">{undeployedLabel}.</span> Sending is disabled until deployments.json records it.</p>
               </div>
             )}
 
@@ -419,7 +398,7 @@ function BridgePage() {
             <details className="group rounded-2xl border border-border bg-background/30 px-4 py-3">
               <summary className="focus-ring flex cursor-pointer list-none items-center justify-between rounded-lg text-xs font-medium">Advanced protocol details<ChevronDown aria-hidden="true" className="size-4 text-subtle transition-transform group-open:rotate-180" /></summary>
               <dl className="mt-4 space-y-3 border-t border-border pt-4 text-[11px]">
-                <div className="flex justify-between gap-4"><dt className="text-subtle">Chain IDs</dt><dd className="text-right font-mono">11155111 · {chainId('stellar').toString()}</dd></div>
+                <div className="flex justify-between gap-4"><dt className="text-subtle">Chain IDs</dt><dd className="text-right font-mono">{chainId('ethereum').toString()} · {chainId('stellar').toString()}</dd></div>
                 <div className="flex justify-between gap-4"><dt className="text-subtle">Source pool</dt><dd className="max-w-[65%] break-all text-right font-mono">{poolAddress(from) ?? 'Not deployed'}</dd></div>
                 <div className="flex justify-between gap-4"><dt className="text-subtle">Destination pool</dt><dd className="max-w-[65%] break-all text-right font-mono">{poolAddress(to) ?? 'Not deployed'}</dd></div>
                 <div className="flex justify-between gap-4"><dt className="text-subtle">Circuits</dt><dd className="text-right">bridge_out · bridge_in · policy_tx_2_2_gvk_T</dd></div>
@@ -439,15 +418,15 @@ function BridgePage() {
                 variant="accent"
                 size="lg"
                 className="w-full"
-                disabled={Boolean(identityReady && (sourceWallet || !needsSource)) && !canReview}
+                disabled={Boolean(identityReady && (sourceWallet || !needsDeposit)) && !canReview}
                 onClick={() => {
                   if (!identityReady) setWalletDialogNetwork(id?.network ?? from)
-                  else if (needsSource && !sourceWallet) setWalletDialogNetwork(from)
+                  else if (needsDeposit && !sourceWallet) setWalletDialogNetwork(from)
                   else if (canReview) setReviewOpen(true)
                 }}
               >
                 <ShieldCheck aria-hidden="true" />
-                {!identityReady ? `Connect your identity wallet (${networkMeta[id?.network ?? from].wallet})` : needsSource && !sourceWallet ? `Connect ${networkMeta[from].wallet} to deposit` : !deploymentReady ? 'Sepolia pool not deployed' : !messageAmount || messageAmount <= 0n ? 'Enter an amount' : !recipientIsValid ? 'Enter a valid withdrawal address' : 'Review transfer'}
+                {!identityReady ? `Connect your identity wallet (${networkMeta[id?.network ?? from].wallet})` : needsDeposit && !sourceWallet ? `Connect ${networkMeta[from].wallet} to deposit` : !deploymentReady ? undeployedLabel : !messageAmount || messageAmount <= 0n ? 'Enter an amount' : !recipientIsValid ? 'Enter a valid withdrawal address' : 'Review transfer'}
               </Button>
             )}
             <p className="text-center text-[10px] leading-4 text-subtle">Never enter a private key or seed phrase. Note keys are derived from wallet signatures and kept in memory.</p>
@@ -463,7 +442,7 @@ function BridgePage() {
 
             <ol className="mt-6" aria-live="polite">
               {progress.map((step, index) => {
-                const transactions = stepTransactions(transfer, step.id as FlowStepId)
+                const transactions = stepTransactions(transfer, step.id)
                 return (
                   <li key={step.id} className="relative flex gap-3.5 pb-6 last:pb-0">
                     {index < progress.length - 1 && <span aria-hidden="true" className={cn('absolute left-[9px] top-5 h-[calc(100%-8px)] w-px', step.status === 'complete' ? 'bg-success/50' : 'bg-border')} />}
@@ -494,7 +473,7 @@ function BridgePage() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Review testnet transfer</DialogTitle>
-            <DialogDescription>This submits real testnet transactions. Expect three proofs, several wallet confirmations, and a wait while the remote root is posted.</DialogDescription>
+            <DialogDescription>This submits real testnet transactions. Expect several proofs built in your browser (10 to 30 seconds each), a signature to derive your note key, wallet confirmations only for a deposit (approval and deposit on Ethereum), and a wait while the remote root is posted.</DialogDescription>
           </DialogHeader>
           <div className="rounded-2xl border border-border bg-background/50 p-5">
             <div className="flex items-center justify-between gap-4">
@@ -505,13 +484,13 @@ function BridgePage() {
             <div className="my-5 h-px bg-border" />
             <dl className="space-y-3 text-xs">
               <div className="flex justify-between gap-4"><dt className="text-subtle">Route</dt><dd>{networkMeta[from].name} → {networkMeta[to].name}</dd></div>
-              <div className="flex justify-between gap-4"><dt className="text-subtle">{keepPrivate ? 'Destination' : 'Withdrawal address'}</dt><dd className="max-w-[230px] truncate font-mono">{keepPrivate ? 'Your private balance' : recipientValue}</dd></div>
+              <div className="flex justify-between gap-4"><dt className="text-subtle">{keepPrivate ? 'Destination' : 'Withdrawal address'}</dt><dd className="max-w-[230px] truncate font-mono">{keepPrivate ? 'Your private balance' : recipient}</dd></div>
               <div className="flex justify-between gap-4"><dt className="text-subtle">Protocol fee</dt><dd>0 USDC</dd></div>
               <div className="flex justify-between gap-4"><dt className="text-subtle">Wallet transactions</dt><dd>{needsDeposit ? 'Deposit only (the relayer sends the rest)' : 'None (the relayer sends everything)'}</dd></div>
               <div className="flex justify-between gap-4"><dt className="text-subtle">ZK link protection</dt><dd className="text-success">Active</dd></div>
             </dl>
           </div>
-          <div className="flex items-start gap-3 rounded-2xl border border-warning/20 bg-warning/[0.055] p-4 text-[11px] leading-5 text-muted"><Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />This is unaudited testnet software. Do not use mainnet funds. Keep this browser’s note backup until encrypted note delivery is implemented.</div>
+          <div className="flex items-start gap-3 rounded-2xl border border-warning/20 bg-warning/[0.055] p-4 text-[11px] leading-5 text-muted"><Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />This is unaudited testnet software. Do not use mainnet funds. Your notes are also published on-chain encrypted to your key: the Balance page can recover them in any browser.</div>
           <div className="grid gap-2 sm:grid-cols-2">
             <DialogClose asChild><Button variant="secondary">Back to edit</Button></DialogClose>
             <Button variant="accent" onClick={() => void beginTransfer()}><FileKey2 aria-hidden="true" />Start testnet transfer</Button>

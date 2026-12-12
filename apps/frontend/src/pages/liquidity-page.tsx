@@ -28,13 +28,7 @@ import { formatNote, parseUnits } from '../lib/amounts'
 import { explorer, isDeployed, poolAddress, protocol } from '../lib/config'
 import { networkMeta, type NetworkId } from '../lib/networks'
 import { pools } from '../lib/pools'
-import { cn } from '../lib/utils'
-import { truncateAddress } from '../lib/wallet-adapters'
-
-// The contracts do not implement public LP shares, earnings, APY, or LP
-// withdrawals. Keep this switch for the frontend team to restore that UI only
-// after the economics and accounting are implemented and reviewed on-chain.
-const SHOW_LP_ECONOMICS = false
+import { cn, truncateAddress } from '../lib/utils'
 
 type PoolState = {
   balance: bigint | null
@@ -50,17 +44,9 @@ const emptyState = (): PoolStates => ({
   stellar: { balance: null, liquidityAdded: null, admin: null, error: '' },
 })
 
+/** Ethereum addresses compare case-insensitively (EIP-55 checksums); Stellar keys exactly. */
 function sameAddress(network: NetworkId, first: string, second: string) {
   return network === 'ethereum' ? first.toLowerCase() === second.toLowerCase() : first === second
-}
-
-function LegacyLpEconomics() {
-  if (!SHOW_LP_ECONOMICS) return null
-  return (
-    <section className="rounded-3xl border border-border bg-surface p-6">
-      LP share, earnings, APY, and withdrawal UI is intentionally hidden until contracts implement it.
-    </section>
-  )
 }
 
 function LiquidityPage() {
@@ -222,8 +208,6 @@ function LiquidityPage() {
           <section className="rounded-3xl border border-border bg-background/35 p-5 text-[11px] leading-5 text-muted"><div className="flex items-start gap-3"><ShieldCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-accent" /><p>Pool balance includes deposits plus operational liquidity. The cumulative event total tracks only explicit administrator additions and is not an available-withdrawal promise.</p></div></section>
         </aside>
       </div>
-
-      <LegacyLpEconomics />
 
       <Dialog open={reviewOpen} onOpenChange={setReviewOpen}>
         <DialogContent>

@@ -41,7 +41,9 @@ export function toMessageAmount(network: NetworkId, noteAmount: bigint): bigint 
   return noteAmount / scale
 }
 
+/** A note amount on `network`, formatted with that chain's decimals. */
 export const formatNote = (network: NetworkId, noteAmount: bigint) =>
   formatUnits(noteAmount, protocol.decimals[network])
 
+/** A bridge-message amount, formatted with 6 decimals. */
 export const formatMessage = (messageAmount: bigint) => formatUnits(messageAmount, BRIDGE_DECIMALS)
