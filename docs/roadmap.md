@@ -84,6 +84,7 @@ The project outlived the hackathon: each part of the repository is brought to th
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
 | C.2 | Code-quality pass on the bridge services and the indexer: comments, dead code, duplicated logic, tests, a typecheck for `services/bridge` | services | — | `refactor/cleanup-services` | `services/bridge/`, `services/indexer/` | Both services typecheck and pass their tests; no behavior change | ✅ |
+| C.6 | Code-quality pass on ZKross's parts of the SPP subtree (bridge circuits, `pool-gvk` bridge module and its tests): comments, rustdoc, formatting, clippy in tests, event tests; deployed logic untouched | spp | — | `refactor/cleanup-spp` | `spp/circuits/src/zkross/`, `spp/circuits/src/test/prove_bridge.rs`, `spp/contracts/pool-gvk/src/` | `npm run test:stellar` and the circuit mutations pass; the `pool_gvk` Wasm is byte-identical and the circuits unchanged | ✅ |
 
 ## Later
 - Threshold auditor key and key rotation (idea 7).
