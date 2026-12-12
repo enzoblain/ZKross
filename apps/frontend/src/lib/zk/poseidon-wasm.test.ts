@@ -31,7 +31,7 @@ type BridgeVector = {
 
 describe('Poseidon2 through the browser WASM prover', () => {
   it.skipIf(!hasStagedWasm)(
-    'matches docs/spec.md vectors (skipped until scripts/build/sync-frontend.sh stages public/zk)',
+    'matches docs/spec.md vectors (skipped until scripts/build/stage-zk.sh stages public/zk)',
     async () => {
       const wasm = await import(/* @vite-ignore */ pathToFileURL(wasmJs).href) as ProverWasm
       await wasm.default({ module_or_path: readFileSync(wasmBinary) })
