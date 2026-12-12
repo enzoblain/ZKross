@@ -85,8 +85,9 @@ if have forge "foundryup" ethereum; then
     (cd contracts/ethereum && forge test)
 fi
 
-step "Stellar contracts: cargo test -p pool-gvk"
+step "Stellar contracts: fmt, clippy, cargo test -p pool-gvk"
 if have cargo "rustup" stellar; then
+    npm run lint:stellar
     npm run test:stellar
 fi
 
