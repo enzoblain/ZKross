@@ -36,7 +36,7 @@ Monorepo, one build tool per component; commit scope = top folder. `spp/` SPP su
 
 - Install: `npm install`; once, the browser prover files: `bash scripts/build/stage-zk.sh`
 - Run: `npm start` (site on :5173, relayer on :8788, indexer on :8790)
-- Test: `npm test` (frontend), `npm run test:ethereum`, `npm run test:stellar`, `npm test` in `services/bridge`, `npm run test:indexer`, `npm run test:groth16-example`, `node scripts/circuits/mutate.mjs`
+- Test: `npm test` (frontend), `npm run test:ethereum`, `npm run test:stellar` (lint: `npm run lint:stellar`), `npm test` in `services/bridge`, `npm run test:indexer`, `npm run test:groth16-example`, `node scripts/circuits/mutate.mjs`
 - All CI checks, from the root: `scripts/ci.sh "<PR title>"` (skips, and names, a component whose toolchain is missing)
 
 ## Rules

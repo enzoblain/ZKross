@@ -93,11 +93,12 @@ The project outlived the hackathon: each part of the repository is brought to th
 
 ## Redeploy changes
 
-Contract changes the cleanup pass listed but left out because they change deployed bytecode or Wasm. Each lands in the source with its tests; all of them go live together in one redeploy, a separate step the owner approves.
+Contract changes that alter the deployed bytecode or Wasm, made now and shipped together in one redeploy the owner approves. They take effect only at that deployment: the contracts in `deployments.json` keep their current behavior until then.
 
 | # | Task | Component | Depends on | Branch | Files | Done when | Status |
 |---|------|-----------|------------|--------|-------|-----------|--------|
 | R.1 | The eight Ethereum pool changes proposed in PR #37: zero-address checks, events before token calls, `_settle` as `view`, `ZeroRoot`, admin-rotatable root poster and attester, explicit equal-nullifier check in `bridgeOut`, one GVK-mode getter, one `extAmount` range check | contracts | C.5 | `feat/redeploy-ethereum` | `contracts/ethereum/`, `apps/frontend/src/lib/abi/`, `services/indexer/src/ethereum/`, docs | `forge fmt --check`, `npm run test:ethereum` and the service and frontend tests pass; `forge build` without the warnings named in #37; nothing deployed | ✅ |
+| R.2 | Soroban bridge module: clippy-clean contract code, rustdoc on the exported getters, proof, ext-data and pending-message fields and the six bridge events, `PendingMessage::status` as the `BridgeStatus` contract enum (same `u32` values, so clients read it unchanged); CI runs `cargo fmt --check` and `cargo clippy` on `pool-gvk` and `circuits` | spp | C.6 | `feat/redeploy-soroban` | `spp/contracts/pool-gvk/src/`, `spp/circuits/src/test/mod.rs`, `.github/workflows/ci.yml`, `scripts/ci.sh`, `docs/spec.md`, client comments in `services/bridge/` and `apps/frontend/` | `npm run test:stellar`, the circuit mutations, the spp fmt/clippy check, the bridge service, indexer and frontend tests pass; nothing deployed | ✅ |
 
 ## Later
 - Threshold auditor key and key rotation (idea 7).

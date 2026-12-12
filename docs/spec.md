@@ -190,6 +190,7 @@ digest  = keccak256(message)
 - **`finalize(C, sig)`** with status `0x02` marks a claimed `C` settled. Its value stays in the pool as liquidity.
 - **`refund(C, sig)`** with status `0x01` marks it refunded and inserts the refund note.
 - Both require the grace period from B5. A `C` can be settled only once.
+- **Message status:** `getPendingMessage` / `get_pending_message` return the stored message with its `status`, the same numbers on both chains: `1` pending, `2` finalized, `3` refunded. Ethereum's `BridgeStatus` enum also has `0` (`None`) for a `C` never sent; Stellar returns no message instead. On Stellar the status is the `BridgeStatus` contract enum, stored as a `u32` with those values, from the next deployment (R.2); the deployed pool stores the same numbers as a plain `u32`.
 
 ### B13. Configuration
 

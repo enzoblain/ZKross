@@ -199,7 +199,7 @@ jobs:
   stellar:
     needs: changes
     if: needs.changes.outputs.stellar == 'true'
-    name: Stellar contracts (cargo test -p pool-gvk)
+    name: Stellar contracts (fmt, clippy, cargo test -p pool-gvk)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -207,6 +207,11 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: spp
+      # ZKross's crates only: the rest of the SPP subtree is upstream code.
+      # The generated verification-key and proof-fixture modules are marked
+      # #[rustfmt::skip] where they are included.
+      - name: Lint pool-gvk and circuits
+        run: npm run lint:stellar
       - run: npm run test:stellar
 
   # Standalone example: its own npm project and Cargo workspace, no network
