@@ -240,6 +240,7 @@ jobs:
       # check the encoder against the committed fixtures.
       - run: npm run setup
       - run: npm test
+      - run: npm run lint
       - run: npm run build
       - name: Lint and test the contract
         working-directory: examples/groth16-soroban/contract

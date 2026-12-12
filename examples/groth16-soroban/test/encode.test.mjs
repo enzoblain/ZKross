@@ -2,6 +2,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { scValToNative, xdr } from '@stellar/stellar-sdk';
 import * as snarkjs from 'snarkjs';
 import {
   BN254_P,
@@ -10,9 +11,9 @@ import {
   encodePublicSignals,
   encodeVerificationKey,
   fieldToHex,
+  g1ToHex,
   g2ToHex,
 } from '../src/encode.mjs';
-import { scValToNative, xdr } from '@stellar/stellar-sdk';
 import { proofToScVal, publicInputsToScVal } from '../src/scval.mjs';
 
 // snarkjs keeps a pool of worker threads on a global curve object; stop it
@@ -90,6 +91,17 @@ test('field elements out of range are rejected', () => {
   assert.throws(() => fieldToHex(-1n, BN254_P), RangeError);
   assert.equal(fieldToHex(BN254_R - 1n, BN254_R).length, 64);
   assert.throws(() => encodePublicSignals([BN254_R.toString()]), RangeError);
+});
+
+test('field elements are written as 32 big-endian bytes', () => {
+  assert.equal(fieldToHex('255', BN254_P), `${'0'.repeat(62)}ff`);
+  assert.equal(fieldToHex(1n << 248n, BN254_P), `01${'0'.repeat(62)}`);
+});
+
+test('a point that is not affine (z = 1) is rejected', () => {
+  // snarkjs always writes affine points; anything else is a different format.
+  assert.throws(() => g1ToHex(['1', '2', '0']), /affine/);
+  assert.throws(() => g2ToHex([['1', '2'], ['3', '4'], ['1', '1']]), /affine/);
 });
 
 test('a key that is not Groth16 on BN254 is rejected', () => {

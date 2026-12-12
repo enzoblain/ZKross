@@ -187,9 +187,44 @@ fn record_requires_the_sender_signature() {
 }
 
 #[test]
+fn a_failed_record_stores_nothing() {
+    // A rejected call leaves no record (the host rolls back every write of a
+    // failed call), so the statement can still be recorded with a valid proof.
+    let env = Env::default();
+    env.mock_all_auths();
+    let client = setup(&env);
+    let (mut proof, inputs) = fixture_proof(&env);
+    let valid = proof.clone();
+    core::mem::swap(&mut proof.a, &mut proof.c);
+    let sender = Address::generate(&env);
+
+    assert_eq!(
+        client.try_record(&sender, &proof, &inputs),
+        Err(Ok(Error::InvalidProof))
+    );
+    assert_eq!(client.recorded_by(&inputs), None);
+    client.record(&sender, &valid, &inputs);
+    assert_eq!(client.recorded_by(&inputs), Some(sender));
+}
+
+#[test]
+fn returns_the_stored_key() {
+    let env = Env::default();
+    let client = setup(&env);
+    let stored = client.verification_key();
+    let expected = fixture_vk(&env);
+    assert_eq!(stored.alpha, expected.alpha);
+    assert_eq!(stored.beta, expected.beta);
+    assert_eq!(stored.gamma, expected.gamma);
+    assert_eq!(stored.delta, expected.delta);
+    assert_eq!(stored.ic, expected.ic);
+}
+
+#[test]
 fn verification_fits_the_budget() {
-    // Prints the host cost of one verification; Soroban allows 100M
-    // instructions per transaction.
+    // Prints the host cost of one verification. Testnet allows 400M
+    // instructions per transaction today; the bound below is the older 100M
+    // limit, which leaves a wide margin.
     let env = Env::default();
     let client = setup(&env);
     let (proof, inputs) = fixture_proof(&env);

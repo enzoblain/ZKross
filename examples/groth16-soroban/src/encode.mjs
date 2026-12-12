@@ -116,6 +116,14 @@ export function encodePublicSignals(signals) {
   });
 }
 
+/**
+ * Checks one projective coordinate of a snarkjs point, which writes every
+ * point in affine form (z = 1). Any other z means the input is not snarkjs
+ * output, and dropping z would encode a different point.
+ * @param {string} actual
+ * @param {string} expected
+ * @throws {Error} if they differ
+ */
 function assertAffine(actual, expected) {
   if (String(actual) !== expected) {
     throw new Error(`expected an affine point (z = ${expected}), got z = ${actual}`);

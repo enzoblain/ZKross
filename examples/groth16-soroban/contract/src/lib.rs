@@ -98,7 +98,8 @@ impl Groth16Verifier {
         Ok(())
     }
 
-    /// Returns the stored verification key.
+    /// Returns the stored verification key, so anyone can check which key a
+    /// deployed contract verifies against.
     pub fn verification_key(env: Env) -> VerificationKey {
         load_vk(&env)
     }
@@ -164,8 +165,10 @@ impl Groth16Verifier {
     }
 }
 
+/// Reads the verification key from instance storage.
 fn load_vk(env: &Env) -> VerificationKey {
-    // Set by the constructor, which always runs before any other call.
+    // Set by the constructor, which always runs before any other call, so the
+    // key is always there.
     env.storage().instance().get(&DataKey::Vk).unwrap()
 }
 
@@ -181,7 +184,7 @@ fn verify_proof(
         return Err(Error::MalformedInputs);
     }
 
-    // Bn254Fr::from(U256) reduces mod r without telling, so the range check
+    // Bn254Fr::from_u256 reduces mod r without telling, so the range check
     // must happen here, on the raw U256.
     let r = U256::from_be_bytes(env, &BytesN::from_array(env, &BN254_R).into());
     let mut scalars: Vec<Bn254Fr> = Vec::new(env);
@@ -205,7 +208,6 @@ fn verify_proof(
         vk_x = bn.g1_add(&vk_x, &bn.g1_msm(ic.slice(1..), scalars));
     }
 
-    #[allow(clippy::arithmetic_side_effects)]
     let neg_a = -Bn254G1Affine::from_bytes(proof.a.clone());
     let g1 = vec![
         env,

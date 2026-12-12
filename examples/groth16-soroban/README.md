@@ -36,14 +36,15 @@ flowchart LR
     E -->|record: signed with Freighter| S
 ```
 
-The contract (`contract/src/lib.rs`) has four entry points:
+The contract (`contract/src/lib.rs`) has five entry points:
 
 | Function | What it does |
 |---|---|
 | `__constructor(vk)` | Stores the verification key once, at deployment. It can never be replaced. |
+| `verification_key() -> VerificationKey` | Returns the stored key, to check which key a deployed contract uses. |
 | `verify(proof, public_inputs) -> bool` | Checks the proof. Read-only: call it by simulation, with no signature and no fee. |
 | `record(sender, proof, public_inputs)` | Checks the proof, requires `sender`'s signature and stores the statement once (a second call fails with `AlreadyRecorded`). |
-| `recorded_by(public_inputs)` | Returns who recorded a statement, if anyone did. |
+| `recorded_by(public_inputs) -> Option<Address>` | Returns who recorded a statement, if anyone did. |
 
 `public_inputs` is a `Vec<U256>` in the order snarkjs writes `public.json`: Circom outputs
 first, then public inputs. Here that is `[c, tag]`.
@@ -62,6 +63,7 @@ src/scval.mjs               Encoded values -> Soroban contract arguments for ste
 web/                        The browser page (Vite)
 contract/                   The Soroban contract, its tests and their fixtures
 test/                       Encoder tests (node --test)
+eslint.config.js            Lint rules for the JavaScript (npm run lint)
 ```
 
 The keys are not committed: `npm run setup` makes new ones in `build/` on every run, and
@@ -72,7 +74,7 @@ you deploy your own contract with them. `contract/fixtures/` keeps one key and o
 
 | Tool | Version used | Needed for |
 |---|---|---|
-| Node.js | 20.19 or later | proving, the page, the encoder tests |
+| Node.js | 20.19, 22.13 or later | proving, the page, the encoder tests |
 | Rust | 1.97.1 with the `wasm32v1-none` target (`contract/rust-toolchain.toml` installs it through rustup) | the contract |
 | [Stellar CLI](https://developers.stellar.org/docs/tools/cli) | 28.1.0 | building and deploying the contract |
 | [Circom](https://docs.circom.io/getting-started/installation/) | 2.2.3 | `npm run setup` (`cargo install --locked --git https://github.com/iden3/circom --tag v2.2.3 circom`) |
@@ -89,6 +91,7 @@ npm install
 ```sh
 npm run setup                              # circuit + single-party setup into build/ (a few seconds)
 npm test                                   # encoder: byte orders, field checks, a proof with the new keys
+npm run lint                               # ESLint on the scripts, encoder, tests and page
 cd contract && cargo test && cd ..         # contract: valid proof, tampering, input >= r, replay, auth, cost
 cd contract && stellar contract build && cd ..
 ```
@@ -99,7 +102,7 @@ cd contract && stellar contract build && cd ..
 verification: about 26M CPU instructions (see [Resource costs](#resource-costs)).
 
 `npm install` may print a warning about skipped install scripts (`fsevents`): ignore it.
-Everything on this page was run from a fresh clone of the branch on a machine with no
+Everything on this page was run from a fresh clone on a machine with no
 build output: `npm install`, `npm run setup`, `npm test`, `cargo test`,
 `stellar contract build`, `npm run prove` and `npm run build` all succeed as written.
 
@@ -169,7 +172,7 @@ Measured for one `verify` of the fixture proof (2 public inputs):
 | Measure | CPU instructions | Memory | Ledger bytes read / written | Minimum resource fee |
 |---|---:|---:|---:|---:|
 | Test host (`cargo test -- --nocapture verification_fits_the_budget`) | 26,307,773 (6.6% of 400M) | 302,321 bytes | n/a | n/a |
-| Testnet simulation (`node scripts/cost.mjs $CONTRACT`) | 28,008,478 (7.0% of 400M) | not reported | 0 / 0 | 15,473 stroops (about 0.0015 XLM) |
+| Testnet simulation (`npm run cost -- $CONTRACT`) | 28,008,478 (7.0% of 400M) | not reported | 0 / 0 | 15,473 stroops (about 0.0015 XLM) |
 
 - The test host runs the contract natively, so it leaves out WASM instantiation and
   execution overhead. The simulation is the figure to budget with; the host figure is a
@@ -229,7 +232,7 @@ subgroup) instead of returning, so the contract never gets to return `InvalidPro
 
 Three checks matter in the contract:
 
-- **Public inputs must be below the scalar field size `r`.** `Bn254Fr::from(U256)` reduces
+- **Public inputs must be below the scalar field size `r`.** `Bn254Fr::from_u256` reduces
   modulo `r` silently, so `c` and `c + r` would both verify with one proof. An
   application that keys anything on the inputs (nullifiers, recorded statements) would
   accept the same proof twice. The contract takes `U256` and rejects values `≥ r` before
