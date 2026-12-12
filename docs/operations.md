@@ -42,14 +42,25 @@ All settings are environment variables, listed in `.env.example`.
   refunded message whose claim nullifier was spent on the other chain, and
   exits 1 if there is one.
 - **Rotating an operator key on Sepolia.** From the next Ethereum deployment
-  (the pool live now has both keys immutable), the pool admin replaces a
-  leaked root poster key with `updateRootPoster(address)` and a leaked
-  attester key with `updateAttester(address)`; both refuse the zero address
-  and emit an event the indexer stores (`root_poster_updated`,
-  `attester_updated`). Then put the new key in the service's `.env`
-  (`SEPOLIA_POSTER_KEY`, or `ZKROSS_ATTESTER_KEY` and
-  `ZKROSS_ATTESTER_ADDRESS`) and restart it. Roots already posted stay known;
-  attestations signed by the old key stop settling messages at once.
+  (the pool live now has both keys immutable), the pool admin can replace
+  the root poster with `updateRootPoster(address)` and the attester with
+  `updateAttester(address)`; both refuse the zero address and emit an event
+  the indexer stores (`root_poster_updated`, `attester_updated`).
+  - *Root poster*: call `updateRootPoster` with the new key's address, put
+    the key in `SEPOLIA_POSTER_KEY` and restart the service. Roots already
+    posted stay known. The Stellar side posts with its own identity and is
+    not affected.
+  - *Attester*: do **not** rotate it on Sepolia alone. The refund attester
+    signs for both chains with the one `ZKROSS_ATTESTER_KEY`, and the
+    Stellar pool's attester is fixed by `init_bridge`: putting a new key in
+    `ZKROSS_ATTESTER_KEY` would make every Stellar `refund` and `finalize`
+    fail, so Stellar bridge outs past their deadline could not be refunded.
+    Until the service has a separate Sepolia signing key, a leaked attester
+    key is replaced on both chains together, with a Stellar redeploy whose
+    `init_bridge` names the new attester, then `updateAttester` on Sepolia
+    and the new key in `ZKROSS_ATTESTER_KEY` and `ZKROSS_ATTESTER_ADDRESS`.
+    Attestations by the old key stop settling Sepolia messages as soon as
+    `updateAttester` runs.
 - **Indexer** (`npm run indexer`): see [`indexer.md`](indexer.md).
 
 ## Health routes

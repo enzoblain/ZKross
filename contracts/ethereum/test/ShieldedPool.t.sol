@@ -505,7 +505,7 @@ contract ShieldedPoolTest is PoolTestBase {
         _expectTransactRevert(pool, p, e, ShieldedPool.WrongExtAmount.selector);
     }
 
-    function test_transactBoundsWithdrawalsBelowTwoToThe248() public {
+    function test_transactBoundsWithdrawalsToI128() public {
         ShieldedPool pool = _openPool();
         // -2^248: refused by the i128 bound.
         (ShieldedPool.Proof memory p, ShieldedPool.ExtData memory e) = _mkMovingProof(pool, -(int256(1) << 127), 0xA2);

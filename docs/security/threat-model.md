@@ -196,7 +196,7 @@ How tests are named:
 
 | ID | Threat | Sev. | Control | Verified by |
 | --- | --- | --- | --- | --- |
-| P-1 | Double spend: a nullifier spent by `transact` is spent again by `bridge_out`, or the other way round, or a `bridge_out` is replayed. | Critical | One nullifier set for both functions; nullifiers checked before and marked after verification | Existing `bridge_out_rejects_a_spent_nullifier`, `bridge_out_rejects_a_replay` (and `test_bridgeOutRejects…` on Ethereum). New **[S+E]** `adv_nullifier_spent_by_transact_blocks_bridge_out`, `adv_nullifier_spent_by_bridge_out_blocks_transact`, `adv_bridge_out_leaves_equal_nullifiers_to_the_circuit` |
+| P-1 | Double spend: a nullifier spent by `transact` is spent again by `bridge_out`, or the other way round, or a `bridge_out` is replayed. | Critical | One nullifier set for both functions; nullifiers checked before and marked after verification | Existing `bridge_out_rejects_a_spent_nullifier`, `bridge_out_rejects_a_replay` (and `test_bridgeOutRejects…` on Ethereum). New **[S+E]** `adv_nullifier_spent_by_transact_blocks_bridge_out`, `adv_nullifier_spent_by_bridge_out_blocks_transact`, `adv_bridge_out_leaves_equal_nullifiers_to_the_circuit` (Stellar: forwarded to the circuit, which refuses them). From R.1 the Ethereum pool refuses equal nullifiers itself, before the verifier: **[E]** `test_advBridgeOutRefusesEqualNullifiers` (AR-21) |
 | P-2 | Double claim: the same `C` claimed twice, with the same or with new output commitments, on the same pool. | Critical | Claim-nullifier set checked before and set after verification | Existing `bridge_in_rejects_a_second_claim`, `test_bridgeInRejectsASecondClaim`. New **[S+E]** `adv_second_claim_with_new_outputs_is_refused` |
 | P-3 | Wrong root: an unknown, evicted or local root is used; a note-tree root is passed as a remote root or the reverse. | Critical | Note roots: 90-root history; remote roots: separate set written only by the poster | Existing `bridge_out_rejects_an_unknown_root`, `test_bridgeOutRejectsAStaleRoot`, `bridge_in_rejects_an_unknown_remote_root`. New **[S]** `adv_bridge_out_rejects_an_evicted_root`; **[S+E]** `adv_bridge_in_refuses_a_local_outbox_root`, `adv_bridge_in_refuses_a_local_note_root`, `adv_bridge_out_refuses_a_posted_remote_root` |
 | P-4 | Timing: a claim at or after the deadline, a settlement before the grace, or a deadline outside 2–48 h. | High | B5 checks in `bridge_out`, `bridge_in`, `settle` | Existing `bridge_out_enforces_the_deadline_window`, `bridge_in_rejects_a_claim_after_the_deadline`, `settling_before_the_grace_period_is_refused`. New **[S+E]** boundary tests `adv_claim_one_second_before_the_deadline_succeeds`, `adv_claim_at_the_deadline_is_refused`, `adv_settle_one_second_before_the_grace_is_refused`, `adv_settle_at_the_grace_succeeds`, `adv_refund_weeks_after_the_deadline_still_works` |
@@ -436,7 +436,6 @@ circuit; the others keep the strict mock verifier
 The camel-case twins of every **[S+E]** test above:
 `test_advNullifierSpentByTransactBlocksBridgeOut`,
 `test_advNullifierSpentByBridgeOutBlocksTransact`,
-`test_advBridgeOutRefusesEqualNullifiers`,
 `test_advSecondClaimWithNewOutputsIsRefused`,
 `test_advBridgeInRefusesALocalOutboxRoot`,
 `test_advBridgeInRefusesALocalNoteRoot`,
@@ -464,6 +463,12 @@ The camel-case twins of every **[S+E]** test above:
 `test_advBridgeInProofReplayedOnAnotherPoolIsRefused`,
 `test_advBridgeOutProofReplayedOnAnotherPoolIsRefused`,
 `test_advBridgeOutRefusesAnInsertionIntoAFullOutbox`.
+
+Apart from the twins: `test_advBridgeOutRefusesEqualNullifiers` stands for
+`adv_bridge_out_leaves_equal_nullifiers_to_the_circuit` but no longer behaves
+the same. Since R.1 the Ethereum pool refuses two equal input nullifiers
+itself with `DuplicateNullifier`, even when the verifier would accept, while
+the Stellar pool still leaves them to the circuit (P-1, AR-21).
 
 Ethereum only: `test_advAttestationOfWrongLengthIsRefused`,
 `test_advSignatureRecoveringToZeroIsRefused`,
