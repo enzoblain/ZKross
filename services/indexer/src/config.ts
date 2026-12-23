@@ -97,7 +97,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       pool: sepolia.zkross.pool,
       deployBlock: sepolia.zkross.deployBlock,
       usdc: sepolia.usdc.address,
-      logChunk: 50_000,
+      // Tenderly answers at most 1,400 blocks per request without an access key.
+      logChunk: 1_000,
     },
     rpcMargin: 1_000,
     pollMs: 5_000,

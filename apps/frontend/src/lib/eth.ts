@@ -86,7 +86,8 @@ export async function ensureAllowance(owner: Address, amount: bigint) {
   return hash
 }
 
-const LOG_CHUNK = 50_000n
+// Tenderly answers at most 1,400 blocks per request without an access key.
+const LOG_CHUNK = 1_000n
 
 // The public RPC spreads requests over nodes a block or two apart, so a range
 // ending at the head one node reported can be "beyond current head block" on
