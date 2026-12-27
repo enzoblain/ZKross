@@ -103,8 +103,8 @@ Trust boundaries, from the contracts' point of view:
 | AS-17 | Attester's Stellar submission key | Stellar CLI identity `zkross-attester` | Settlements on Stellar stop until another account submits them; settlement is permissionless (P-10), so no other power |
 | AS-13 | Groth16 proving keys and the setup's toxic waste | Single-party setup (`spp/deployments/testnet/circuit_keys`) | Whoever kept the toxic waste can forge any proof |
 | AS-14 | Verification keys and verifier contracts | Built into the verifier contracts, immutable | A wrong key accepts forged proofs or rejects all proofs |
-| AS-15 | Service availability | Relayer, root poster, refund attester, indexer | Bridges stall; refunds wait; recovery falls back to RPC |
-| AS-16 | Indexer history | SQLite on the operator's machine | Recovery and the Admin view fall back to RPC (7-day window on Stellar) |
+| AS-15 | Service availability | Relayer, root poster, refund attester, indexer | Bridges stall; refunds wait; without the indexer, no Stellar proof can be built and recovery falls back to RPC |
+| AS-16 | Indexer history | SQLite on the operator's machine or the beta's VM | Stellar deposits, withdrawals and bridge outs, and claims of transfers from Stellar, stop until it is back; recovery and the Admin view fall back to RPC (7-day window on Stellar) |
 
 ## 3. Actors
 
@@ -263,7 +263,7 @@ How tests are named:
 
 | ID | Threat | Sev. | Control | Verified by |
 | --- | --- | --- | --- | --- |
-| IX-1 | The indexer serves a truncated, reordered or forged history, so recovery misses notes or the Admin view is wrong. | Medium | Root check on both chains (`verified`), count checks, hole checks, RPC fallback, trial decryption | Existing `services/indexer/src/verify.test.ts`; frontend `indexer.test.ts`: `is unavailable when the chain is not verified`, `refuses a list shorter than the status counts…`, `refuses a list with a hole in it` |
+| IX-1 | The indexer serves a truncated, reordered or forged history, so recovery misses notes, the Admin view is wrong, or a proof is built on a wrong tree and the pool rejects it (no loss). | Medium | Root check on both chains (`verified`), count checks, hole checks, RPC fallback, trial decryption | Existing `services/indexer/src/verify.test.ts`; frontend `indexer.test.ts`: `is unavailable when the chain is not verified`, `refuses a list shorter than the status counts…`, `refuses a list with a hole in it` |
 | IX-2 | A forged note shows a balance that does not exist. | Low | A note outside the chain's tree cannot be spent: its proof fails against the pool's root | Existing `recovery.test.ts`: `ignores notes for someone else, tampered payloads…`. Accepted risk AR-13 for the display |
 | IX-3 | The indexer learns who asks for what. | Low | No per-user route; whole lists only | Accepted (see `docs/indexer.md`) |
 

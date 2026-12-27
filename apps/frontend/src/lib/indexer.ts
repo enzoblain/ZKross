@@ -25,6 +25,14 @@ export class IndexerUnavailable extends Error {
   }
 }
 
+/** A pool's history is missing its older part, so its trees cannot be rebuilt now. */
+export class HistoryIncomplete extends Error {
+  constructor(reason: string) {
+    super(`The pool's full history is unavailable right now (${reason}). Your funds are safe; retry shortly.`)
+    this.name = 'HistoryIncomplete'
+  }
+}
+
 export type IndexedTo = { ledger: number; time: number }
 type Page<T> = { items: (T & { seq: number })[]; next: number | null; indexedTo: IndexedTo }
 

@@ -181,7 +181,9 @@ A first transfer:
 > is read from the indexer (`VITE_INDEXER_URL`, `npm run indexer`) when it is
 > running and verified, and from public RPC otherwise; without the indexer,
 > Stellar notes older than about 7 days, which the public Stellar RPC no longer
-> serves, can only come from an Activity backup.
+> serves, can only come from an Activity backup. Proofs need the full history
+> too: while the indexer is down, deposits, withdrawals and bridges on Stellar
+> wait for it.
 
 ## Architecture
 

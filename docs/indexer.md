@@ -562,9 +562,11 @@ yet.
   `publishedNotes` and `publishedBridgeOuts` now go through it, so
   `recovery.ts` (which reads `publishedHistory` once per chain) and
   `findPublishedNote` use the indexer. The page tells the user when only the
-  last 7 days of a chain could be read. Still on RPC: `noteLeaves`,
-  `outboxLeaves`, `liquidityAdded`, `loadLedger`, and the `isKnownRoot`
-  check (tasks 1.6 and later).
+  last 7 days of a chain could be read. `noteLeaves` and `outboxLeaves` go
+  through it too (since 2026-12-27): read from RPC alone, Stellar's leaves
+  older than 7 days were missing and no proof could be built. They refuse an
+  incomplete history. Still on RPC: `liquidityAdded`; the `isKnownRoot` check
+  is not implemented.
 - **One switch point.** The history reads of the `Pool` interface in
   `pools.ts` (`noteLeaves`, `outboxLeaves`, `publishedNotes`,
   `publishedBridgeOuts`, `liquidityAdded`) and `loadLedger` in
@@ -583,7 +585,9 @@ yet.
   instead of failing, and the page says history is limited to the last 7
   days: recovery and the Admin view may be partial, and a Stellar proof fails
   with a clear message because its leaves are incomplete.
-- **Checks.** Before building a proof, the app checks that the root of the
+- **Checks (design; the root check before a proof is not implemented).**
+  Today a proof built on a wrong tree is refused by the pool, at the cost of a
+  retry. As designed: before building a proof, the app checks that the root of the
   leaves it got is a known root of the pool (a new `isKnownRoot` read in
   `pools.ts`: `is_known_root` on Stellar, `isKnownRoot` on Ethereum). On
   Sepolia a stale or wrong indexer then costs a retry from RPC, never a failed
@@ -732,8 +736,8 @@ machine: the VM (M3) is the lasting answer.
   address of the user, or anything decrypted; the Admin view decrypts in the
   browser as it does today.
 - It cannot move funds or forge notes: proofs are checked on-chain, recovery
-  checks every note against its commitment, and the app checks roots before
-  proving. A lying or broken indexer can only withhold, alter or delay data.
+  checks every note against its commitment, and a proof on a wrong tree is
+  refused by the pool. A lying or broken indexer can only withhold, alter or delay data.
 - What the checks detect: a missing, extra or changed commitment or bridge
   message (the rebuilt roots stop matching the chain's), in proofs, recovery
   and the Admin view.

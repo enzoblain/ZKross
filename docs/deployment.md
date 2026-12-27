@@ -51,7 +51,7 @@ GitHub.
 | `CLOUDFLARE_API_TOKEN` | secret | site | yes | Cloudflare API token with *Cloudflare Pages: Edit* |
 | `CLOUDFLARE_ACCOUNT_ID` | secret | site | yes | Cloudflare account ID |
 | `VITE_RELAYER_URL` | variable | site | yes | The relayer's `https://` address |
-| `VITE_INDEXER_URL` | variable | site | no | The indexer's public `https://` base URL; unset or `off` builds a site that reads the chains over RPC only |
+| `VITE_INDEXER_URL` | variable | site | no | The indexer's public `https://` base URL; unset or `off` builds a site that reads the chains over RPC only, which cannot build Stellar proofs (RPC keeps about 7 days) |
 | `CLOUDFLARE_PAGES_PROJECT` | variable | site | no | Pages project name, default `zkross` |
 | `VM_SSH_KEY` | secret | service | yes | Private key used only for deploys (its public key in the VM user's `~/.ssh/authorized_keys`) |
 | `VM_KNOWN_HOSTS` | secret | service | recommended | `ssh-keyscan <VM_HOST>` output; without it the key the VM presents is trusted, with a warning |
@@ -73,7 +73,8 @@ fixed address, so the indexer can move without touching the workflows:
    site's address and `ZKROSS_INDEXER_TRUST_PROXY=1`. Then set
    `VITE_INDEXER_URL` to the tunnel's `https://` address and redeploy the
    site. Until then the variable stays unset and the site uses RPC only
-   (recovery is then limited to the RPC retention window).
+   (recovery is then limited to the RPC retention window, and no Stellar
+   proof can be built).
 2. **Later: the VM.** On the VM, from its checkout:
 
    ```sh

@@ -142,15 +142,6 @@ export async function poolEvents(from: number = stellarConfig.deployLedger, onLi
   return all
 }
 
-/** Note-tree leaves in index order, from NewCommitmentEvent. */
-export function noteLeaves(events: PoolEvent[]): Hex[] {
-  const leaves: Hex[] = []
-  for (const e of events) {
-    if (e.name === 'new_commitment_event') leaves[Number(e.data.index)] = hex32(e.topics[1] as bigint)
-  }
-  return leaves
-}
-
 const eventBytes = (v: unknown): Hex => bytesToHex(v instanceof Uint8Array ? v : new Uint8Array(v as ArrayLike<number>))
 
 /** Notes with their encrypted outputs (docs/spec.md B10), for recovery. */
@@ -171,19 +162,6 @@ export function publishedBridgeOuts(events: PoolEvent[]) {
       refund: eventBytes(e.data.encrypted_refund),
       data: eventBytes(e.data.encrypted_bridge_message),
     }))
-}
-
-/** Outbox leaves (pairs (C, 0), docs/spec.md B6), from BridgeOutEvent. */
-export function outboxLeaves(events: PoolEvent[]): Hex[] {
-  const leaves: Hex[] = []
-  for (const e of events) {
-    if (e.name === 'bridge_out_event') {
-      const i = Number(e.data.outbox_index)
-      leaves[i] = hex32(e.topics[1] as bigint)
-      leaves[i + 1] = hex32(0)
-    }
-  }
-  return leaves
 }
 
 /** Total USDC (stroops) the admin added as liquidity (docs/spec.md B14). */

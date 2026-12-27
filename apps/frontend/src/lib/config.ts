@@ -56,7 +56,9 @@ export const sepoliaConfig = {
  * The indexer's base URL (services/indexer, docs/indexer.md). Unset: where it
  * runs on the user's machine in development (`npm start`), and `off` (public
  * RPC only) in a production build, so a hosted site never probes the
- * visitor's loopback address. `off` is also accepted explicitly.
+ * visitor's loopback address. `off` is also accepted explicitly. Without an
+ * indexer, no Stellar proof can be built once the pool is older than the
+ * 7 days or so that Stellar RPC keeps.
  */
 export const indexerUrl = (
   (import.meta.env.VITE_INDEXER_URL as string | undefined)?.trim() || (import.meta.env.DEV ? 'http://127.0.0.1:8790' : 'off')

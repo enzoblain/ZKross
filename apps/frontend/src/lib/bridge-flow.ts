@@ -16,6 +16,7 @@ import { chainId, isDeployed, poolAddress, protocol } from './config'
 import { type IdentityWallet, type NoteKey, noteKey } from './keys'
 import { sealBridge, sealNote, sealOutputs } from './note-delivery'
 import { type NetworkId, networkMeta } from './networks'
+import { HistoryIncomplete } from './indexer'
 import { pools } from './pools'
 import { findPublishedNote } from './recovery'
 import * as stellar from './stellar'
@@ -128,11 +129,21 @@ export const inputNote = (key: NoteKey, n: Note): InNote => ({ leaf_index: n.lea
 const sameLeaf = (leaf: Hex | undefined, commitment: Hex) => leaf !== undefined && BigInt(leaf) === BigInt(commitment)
 
 /** Finds pending notes in the pool tree (retrying while RPC catches up) and
- * stores them; watched deposit notes that have landed meanwhile join too. */
+ * stores them; watched deposit notes that have landed meanwhile join too.
+ * False means the last read covered the whole tree and a note is not in it.
+ * @throws {HistoryIncomplete} when that read could not: a deposit must not be
+ *   repeated on the strength of a partial history. */
 export async function settleNotes(network: NetworkId, pending: PendingNote[], tries = 6) {
   const wanted = pending.filter((n) => BigInt(n.amount) > 0n)
   for (let attempt = 0; attempt < tries; attempt++) {
-    const leaves = await pools[network].noteLeaves()
+    let leaves: Hex[]
+    try {
+      leaves = await pools[network].noteLeaves()
+    } catch (error) {
+      if (!(error instanceof HistoryIncomplete) || attempt === tries - 1) throw error
+      await sleep(4000)
+      continue
+    }
     addLanded(network, leaves)
     const found = wanted.map((n) => leaves.findIndex((l) => sameLeaf(l, n.commitment)))
     if (found.every((i) => i >= 0)) {
@@ -617,7 +628,14 @@ export async function runTransfer(t: Transfer, update: FlowUpdate) {
 
 /** The longest outbox prefix, containing `C`, whose root the destination knows. */
 async function knownPrefix(t: Transfer): Promise<number | null> {
-  const leaves = await pools[t.from].outboxLeaves()
+  let leaves: Hex[]
+  try {
+    leaves = await pools[t.from].outboxLeaves()
+  } catch (error) {
+    // The caller polls: a short indexer outage only delays the answer.
+    if (error instanceof HistoryIncomplete) return null
+    throw error
+  }
   const index = leaves.findIndex((l) => sameLeaf(l, t.bridgeMessage!))
   if (index < 0) return null
   // Newest first; a few prefixes per poll is enough for testnet traffic.

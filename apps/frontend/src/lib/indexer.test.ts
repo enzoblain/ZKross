@@ -1,11 +1,13 @@
 // The indexer client and the indexer-or-RPC choice: pages are followed, a
 // chain that is unverified, stalled, behind or unreachable is not read, and
 // the RPC tail is merged without duplicates.
+import { rpc } from '@stellar/stellar-sdk'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { hex32 } from './hex'
 import { IndexerUnavailable, indexedHistory, indexedTransactions, indexerStatus } from './indexer'
-import { readHistory } from './pools'
-import type { PublishedBridgeOut, PublishedNote } from './pools'
+import { noteLeavesOf, outboxLeavesOf, pools, readHistory } from './pools'
+import type { History, PublishedBridgeOut, PublishedNote } from './pools'
 import type { Hex } from './zk/types'
 
 const TO = { ledger: 1000, time: 1 }
@@ -41,7 +43,10 @@ const paged = (items: { seq: number }[]) => (url: URL) => {
   return { items: rest, next: last && items.some((i) => i.seq > last.seq) ? last.seq : null, indexedTo: TO }
 }
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 
 describe('the indexer client', () => {
   it('reads every page of notes and bridge outs, in the app’s shapes', async () => {
@@ -218,5 +223,38 @@ describe('indexer first, RPC after', () => {
 
   it('does not fall back to RPC when the tail read fails after the indexer answered', async () => {
     await expect(readHistory(async () => indexed, async () => Promise.reject(new Error('rpc down')))).rejects.toThrow('rpc down')
+  })
+})
+
+describe('tree leaves for the proofs', () => {
+  const published = (index: number): PublishedNote => ({ index, commitment: `0x0${index}` as Hex, data: '0xe' as Hex })
+  const bridged = (n: number): PublishedBridgeOut => ({ message: `0xb${n}` as Hex, deadline: 1n, refundCommitment: '0xc' as Hex, refund: '0xf' as Hex, data: '0xd' as Hex })
+  const history = (over: Partial<History>): History => ({ notes: [], bridgeOuts: [], source: 'indexer', limited: false, ...over })
+
+  it('orders notes by index and pairs each bridge message with a zero leaf', () => {
+    expect(noteLeavesOf(history({ notes: [published(1), published(0)] }))).toEqual(['0x00', '0x01'])
+    expect(outboxLeavesOf(history({ bridgeOuts: [bridged(0), bridged(2)] }))).toEqual(['0xb0', hex32(0), '0xb2', hex32(0)])
+  })
+
+  it('refuses a history cut to the RPC window, even an empty one, and says why', () => {
+    const cut = history({ notes: [published(8)], source: 'rpc', limited: true, indexerError: 'the indexer did not answer' })
+    expect(() => noteLeavesOf(cut)).toThrow(/full history is unavailable.*the indexer did not answer/)
+    expect(() => noteLeavesOf(history({ limited: true }))).toThrow(/full history is unavailable/)
+    expect(() => outboxLeavesOf(cut)).toThrow(/full history is unavailable/)
+  })
+
+  it('refuses notes with a gap', () => {
+    expect(() => noteLeavesOf(history({ notes: [published(0), published(2)] }))).toThrow(/note 1 is missing/)
+  })
+
+  it('reads the Stellar leaves older than the RPC window from the indexer', async () => {
+    vi.spyOn(rpc.Server.prototype, 'getEvents').mockResolvedValue({ events: [], cursor: 'c' } as never)
+    serve({
+      '/v1/status': () => ({ stellar: status() }),
+      '/v1/stellar/notes': paged([note(0), note(1), note(2)]),
+      '/v1/stellar/bridge-outs': paged([out(0), out(2)]),
+    })
+    expect(await pools.stellar.noteLeaves()).toEqual(['0x00', '0x01', '0x02'])
+    expect(await pools.stellar.outboxLeaves()).toEqual(['0xb0', hex32(0), '0xb2', hex32(0)])
   })
 })
