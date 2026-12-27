@@ -10,7 +10,7 @@ Last updated: 2026-12-27.
 | --- | --- | --- | --- |
 | 1 | Persistent event indexer and full-history recovery (M1) | Done, on `main`; public API live since 2026-12-23; demo video of the recovery and the Admin view pending | [Deliverable 1](#deliverable-1--persistent-indexer-m1) |
 | 2 | Security hardening (M2) | Done, on `main` | [Deliverable 2](#deliverable-2--security-hardening-m2) |
-| 3a | Public testnet beta (M3) | On `main`; site, relayer, root poster, refund attester and indexer live; two-way beta transfers (3.4) and demo video (3.5) pending | [Deliverable 3a](#deliverable-3a--public-testnet-beta-m3-optional) |
+| 3a | Public testnet beta (M3) | On `main`; site, relayer, root poster, refund attester and indexer live; two-way beta transfers (3.4) done on 2026-12-27; demo video (3.5) pending | [Deliverable 3a](#deliverable-3a--public-testnet-beta-m3-optional) |
 | 3b | "Groth16 on Soroban" reference (M4) | Done, on `main`, and published as its own public repository | [Deliverable 3b](#deliverable-3b--groth16-on-soroban-reference-m4-optional) |
 
 Deliverable 3 is optional in the statement of work. What is still missing is listed in [Pending evidence](#pending-evidence); this report gets a final refresh when those items land.
@@ -86,19 +86,33 @@ Feature branch `feature/public-beta` reached `main` in one squash, [#30](https:/
 | 3.3 | User guide with screenshots | [#28](https://github.com/enzoblain/ZKross/pull/28) | `cecfe2b` (in `feature/public-beta`) | [48848654119](https://github.com/enzoblain/ZKross/actions/runs/48848654119) | Done |
 | — | Review fixes: relayer health stays ok and failed settlements are counted (commit `10742e6` on the feature → `main` branch) | [#30](https://github.com/enzoblain/ZKross/pull/30) | — | — | Done |
 | M3 | Feature `feature/public-beta` → `main`, one squash | [#30](https://github.com/enzoblain/ZKross/pull/30) | [`565551d`](https://github.com/enzoblain/ZKross/commit/565551d) | [48868192057](https://github.com/enzoblain/ZKross/actions/runs/48868192057) (PR), [48869671822](https://github.com/enzoblain/ZKross/actions/runs/48869671822) (push to `main`) | Merged |
-| 3.4 | Two-way transfers on the beta, hashes recorded | — | — | — | Pending |
+| 3.4 | Two-way transfers on the beta, hashes recorded | — | — | — | Done on 2026-12-27 ([hashes](#two-way-transfers-34)) |
 | 3.5 | Demo video | — | — | — | Pending |
 
 M3 was merged into `main` without 3.4 and 3.5 at the owner's request (2026-12-11), because the VM hosting the relayer was down. The services moved to a new VM on 2026-12-23.
 
 Live evidence, checked on 2026-12-27:
 
-- Site: <https://zkross.pages.dev> answers HTTP 200; last `Deploy site` on `main` succeeded ([51398462965](https://github.com/enzoblain/ZKross/actions/runs/51398462965)).
+- Site: <https://zkross.pages.dev> answers HTTP 200; last `Deploy site` on `main` succeeded ([52169167545](https://github.com/enzoblain/ZKross/actions/runs/52169167545)).
 - Services: `Deploy service` on `main` succeeded on the new VM on 2026-12-23 ([51398462952](https://github.com/enzoblain/ZKross/actions/runs/51398462952)).
 - Relayer and root poster: <https://31.70.192.10.sslip.io/health/loops> answers `"ok": true`, with the root poster's last successful round less than a minute old.
 - Indexer: <https://31.70.192.10.sslip.io/indexer/health> answers `"ok": true`.
 - Refund attester: not exposed publicly; its work is visible on-chain. On 2026-12-23 and 2026-12-24 it settled the messages left from October, 10 on Stellar (all finalized) and 18 on Sepolia (14 finalized, 4 refunded), for example the refund [`0x019c5090…`](https://sepolia.etherscan.io/tx/0x019c50906296b98e3356b6b60e01228b1c4651ca9e22d88e8bea43dd38641267). No message is left unsettled. These are settlements of earlier transfers, not the new transfers of 3.4.
 - Uptime: the scheduled `Uptime` workflow detected the outage and opened issue [#41](https://github.com/enzoblain/ZKross/issues/41) on 2026-12-12, then closed it on 2026-12-23 when every health route answered again ([51434647799](https://github.com/enzoblain/ZKross/actions/runs/51434647799)). All 18 runs from that one to [52137148926](https://github.com/enzoblain/ZKross/actions/runs/52137148926) (2026-12-27) passed.
+
+### Two-way transfers (3.4)
+
+Made on the live beta on 2026-12-27 with the owner's Freighter and MetaMask wallets. Every transaction succeeded; times are UTC.
+
+| Step | Stellar → Sepolia, 5 USDC | Sepolia → Stellar, 4 USDC |
+| --- | --- | --- |
+| Deposit from the wallet | [`e769f834…`](https://stellar.expert/explorer/testnet/tx/e769f8348ece18c647e77595a2f3c620b26b5cc85cade58127281413ac546563) (Stellar, 19:28) | [`0xdf373a05…`](https://sepolia.etherscan.io/tx/0xdf373a05279f93437c512c6badacd80f4fd4e8f7cd349731c54b5d2569e6263b) (Sepolia, 21:01) |
+| Bridge out | [`6ff2c939…`](https://stellar.expert/explorer/testnet/tx/6ff2c939d82edfdcef2aad9c45b64c9b1f9215b697c29892cc7df1cff322679a) (Stellar, 20:52) | [`0x87fd64a6…`](https://sepolia.etherscan.io/tx/0x87fd64a6a20db55c1c48ef276cde8e628d8abf3f504a24195a999df63a27890b) (Sepolia, 21:02) |
+| Outbox root posted | [`0xa840174f…`](https://sepolia.etherscan.io/tx/0xa840174f03a74df0f7cbed304f9446794bca6ce407440af4bcc0d092bfb75b78) (Sepolia, 20:57) | [`dafe1e6c…`](https://stellar.expert/explorer/testnet/tx/dafe1e6c796ec229fd9fadac104c91eeb86866ebf13e499ed62e9b8711d82c55) (Stellar, 21:15) |
+| Claim | [`0x815d735d…`](https://sepolia.etherscan.io/tx/0x815d735dd3545b06350852407c30ad31c237e0197659a3d28a0526e0f3c84731) (Sepolia, 20:58) | [`931777a0…`](https://stellar.expert/explorer/testnet/tx/931777a0a8993f525e85dce6c1881bd55a6781ff908463931819dcc79ba1bc61) (Stellar, 21:15) |
+| Withdrawal to the wallet | [`0x4bca6519…`](https://sepolia.etherscan.io/tx/0x4bca65198b29ba9f82aef689542c835c4df739ee1ff45d5ea3430115ff1ee073) (Sepolia, 20:58) | [`305c55bc…`](https://stellar.expert/explorer/testnet/tx/305c55bcabb19a8faefeab1f2de8db7f6aeb961aabbfb6ce1444251369b414c0) (Stellar, 21:16) |
+
+The first transfer met two faults, both fixed the same day. The site read the Stellar tree leaves from RPC alone, which keeps about 7 days, so no bridge out could be proved ([#46](https://github.com/enzoblain/ZKross/pull/46)). Then the server's Sepolia RPC refused the root poster's transactions (`rate limit exceeded`); the bridge service now uses another RPC ([`docs/operations.md`](../operations.md)).
 
 ## Deliverable 3b — "Groth16 on Soroban" reference (M4, optional)
 
@@ -123,7 +137,6 @@ Required by section 6.1 of the statement of work and not available yet. Nothing 
 | Deliverable | Item | What is needed | From |
 | --- | --- | --- | --- |
 | 1 | Recovery and Admin view video | A recording of a user clearing browser data and recovering their full private balance, and of the Admin view showing transfers older than 7 days; link to add here | the user |
-| 3a | Two-way transfers (3.4) | One private transfer Stellar → Sepolia and one back, made on the beta; Stellar testnet and Sepolia transaction hashes to list here | the user (wallets, funds) |
 | 3a | Demo video (3.5) | A recording of the beta; link to add to the README and here | the user |
 
 ## Reproduce the checks
