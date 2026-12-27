@@ -31,6 +31,22 @@ All settings are environment variables, listed in `.env.example`.
   against the outbox the indexer (`ZKROSS_INDEXER_URL`, default
   `http://127.0.0.1:8790`) rebuilt from the pool's events, and posts nothing
   while the indexer disagrees or reports a root-check mismatch.
+- **Sepolia RPC.** The default, the Tenderly gateway, keeps the full log
+  history the indexer needs, but its free tier can refuse to send
+  transactions (`rate limit exceeded`, seen on 2026-12-27): then no root is
+  posted and relayed Sepolia calls fail. The relayer and the root poster read
+  no logs, so on the beta server they use publicnode instead, set for that
+  service alone in `/etc/systemd/system/zkross-bridge.service.d/sepolia-rpc.conf`:
+
+  ```ini
+  [Service]
+  Environment=SEPOLIA_RPC_URL=https://ethereum-sepolia-rpc.publicnode.com
+  ```
+
+  After adding or removing it: `sudo systemctl daemon-reload && sudo systemctl
+  restart zkross-bridge`. Do not put it in the shared `.env`: the indexer
+  reads that variable too, and publicnode prunes old logs. The refund attester
+  is still on Tenderly, so its Sepolia settlements can meet the same limit.
 - **Refund attester** (`npm run refund-attester` in `services/bridge`).
   Settles messages that were not claimed, one hour after their deadline. It
   lists unsettled bridge outs from the indexer, confirms each is pending on
