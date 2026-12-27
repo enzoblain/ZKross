@@ -585,7 +585,9 @@ yet.
   instead of failing, and the page says history is limited to the last 7
   days: recovery and the Admin view may be partial, and a Stellar proof fails
   with a clear message because its leaves are incomplete.
-- **Checks.** Before building a proof, the app checks that the root of the
+- **Checks (design; the root check before a proof is not implemented).**
+  Today a proof built on a wrong tree is refused by the pool, at the cost of a
+  retry. As designed: before building a proof, the app checks that the root of the
   leaves it got is a known root of the pool (a new `isKnownRoot` read in
   `pools.ts`: `is_known_root` on Stellar, `isKnownRoot` on Ethereum). On
   Sepolia a stale or wrong indexer then costs a retry from RPC, never a failed
@@ -734,8 +736,8 @@ machine: the VM (M3) is the lasting answer.
   address of the user, or anything decrypted; the Admin view decrypts in the
   browser as it does today.
 - It cannot move funds or forge notes: proofs are checked on-chain, recovery
-  checks every note against its commitment, and the app checks roots before
-  proving. A lying or broken indexer can only withhold, alter or delay data.
+  checks every note against its commitment, and a proof on a wrong tree is
+  refused by the pool. A lying or broken indexer can only withhold, alter or delay data.
 - What the checks detect: a missing, extra or changed commitment or bridge
   message (the rebuilt roots stop matching the chain's), in proofs, recovery
   and the Admin view.

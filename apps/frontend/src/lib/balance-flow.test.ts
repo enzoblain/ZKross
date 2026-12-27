@@ -24,6 +24,8 @@ const h = vi.hoisted(() => ({
   closeOnSend: false,
   trustline: true,
   counter: 0,
+  /** Reads of the tree that fail once something was sent. */
+  outages: 0,
 }))
 
 vi.mock('./keys', () => ({ noteKey: vi.fn(async () => KEY) }))
@@ -55,6 +57,7 @@ vi.mock('./zk/prover', async (importOriginal) => {
 })
 
 vi.mock('./pools', async () => {
+  const { HistoryIncomplete } = await import('./indexer')
   const sent = (network: string, fn: string, account: string, via?: string, recipient?: string, amount?: bigint) => {
     h.calls.push({ network, fn, account, via, recipient, amount })
     if (h.closeOnSend) throw new Error('page closed')
@@ -65,7 +68,13 @@ vi.mock('./pools', async () => {
     return {
       network,
       adminViewKey: async () => ['0x1', '0x2'] as [Hex, Hex],
-      noteLeaves: async () => h.leaves.filter((l) => !h.hidden.has(l)) as Hex[],
+      noteLeaves: async () => {
+        if (h.calls.length && h.outages > 0) {
+          h.outages--
+          throw new HistoryIncomplete('the indexer did not answer')
+        }
+        return h.leaves.filter((l) => !h.hidden.has(l)) as Hex[]
+      },
       outboxLeaves: async () => ['0xc0de', '0x0'] as Hex[],
       isKnownRemoteRoot: async () => true,
       isClaimed: async () => false,
@@ -108,6 +117,7 @@ beforeEach(() => {
   h.hidden = new Set()
   h.closeOnSend = false
   h.trustline = true
+  h.outages = 0
 })
 
 const deposit = async (network: NetworkId, amount: bigint) => {
@@ -375,4 +385,30 @@ it('still asks for the wallet when the balance falls short and none is connected
   const t = createTransfer({ from: 'ethereum', to: 'stellar', amount: 3n * USDC.ethereum, identity: IDENTITY, recipient: TYPED.stellar })
   await expect(runTransfer(t, () => {})).rejects.toThrow('lacks 2')
   expect(h.calls).toEqual([])
+})
+
+// The history can be unreadable for a while (indexer down, RPC keeps 7 days).
+
+it('waits out a short history outage after a deposit landed', async () => {
+  h.outages = 2
+  await deposit('stellar', USDC.stellar)
+  expect(store.balanceOf('stellar', KEY.pk)).toBe(USDC.stellar)
+  expect(deposits()).toHaveLength(1)
+})
+
+it('never deposits again while the history cannot tell whether the first one landed', async () => {
+  const m = createMovement({ kind: 'deposit', network: 'stellar', amount: USDC.stellar, account: WALLET.stellar, identity: IDENTITY })
+  h.closeOnSend = true
+  await expect(runMovement(m)).rejects.toThrow('page closed')
+  h.closeOnSend = false
+
+  h.outages = 100
+  for (let i = 0; i < 3; i++) await expect(runMovement(m)).rejects.toThrow('full history is unavailable')
+  expect(m.depositUnseen).toBeUndefined()
+  expect(deposits()).toHaveLength(1)
+
+  h.outages = 0
+  await runMovement(m)
+  expect(m.status).toBe('done')
+  expect(deposits()).toHaveLength(1)
 })

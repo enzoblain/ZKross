@@ -244,7 +244,7 @@ describe('tree leaves for the proofs', () => {
   })
 
   it('refuses notes with a gap', () => {
-    expect(() => noteLeavesOf(history({ notes: [published(0), published(2)] }))).toThrow(/gap at 1/)
+    expect(() => noteLeavesOf(history({ notes: [published(0), published(2)] }))).toThrow(/note 1 is missing/)
   })
 
   it('reads the Stellar leaves older than the RPC window from the indexer', async () => {

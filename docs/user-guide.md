@@ -121,6 +121,7 @@ Limits to know:
 | *Connect your identity wallet* on a button | You are on a different account than your identity. Switch the account in the wallet, then continue. |
 | *The Stellar recipient account does not exist yet* or *has no USDC trustline* | Fund the account with Friendbot and [add the trustline](#4-add-the-usdc-trustline-on-stellar), then resume the transfer from **Activity**. |
 | *The relayer ... is not answering* | The beta relayer is down or unreachable. Your funds stay in the pool; retry later, then resume from **Activity**. |
+| *The pool's full history is unavailable right now* | The ZKross indexer is down or busy, and the public Stellar RPC only keeps about 7 days. Your funds are safe; retry later, or resume from **Activity**. |
 | A transfer is stuck at *Wait for the root poster* | This takes about a minute to 15 minutes. Leave the tab open or come back and click **Resume** in **Activity**. |
 | Balance shows 0.00 after switching device | Run [Recover from chain](#8-recover-your-balance) with your identity wallet. |
 | Faucet says you asked too soon | Wait 2 hours for that address and chain. |

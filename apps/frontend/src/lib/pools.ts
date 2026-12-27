@@ -7,7 +7,7 @@ import type { Address } from 'viem'
 import { stellarConfig } from './config'
 import * as eth from './eth'
 import { bytesToHex, hex32, hexToBytes } from './hex'
-import { type IndexedHistory, indexedHistory, IndexerUnavailable } from './indexer'
+import { type IndexedHistory, HistoryIncomplete, indexedHistory, IndexerUnavailable } from './indexer'
 import { relay } from './relayer'
 import type { NetworkId } from './networks'
 import * as stellar from './stellar'
@@ -87,18 +87,18 @@ export async function readHistory(fromIndexer: () => Promise<IndexedHistory>, fr
 /**
  * Refuses a history cut to RPC's window: tree leaves are positional, so one
  * missing leaf makes every root and Merkle path built from them wrong.
- * @throws with why the indexer was not used, for the user to retry later.
+ * @throws {HistoryIncomplete} with why the indexer was not used.
  */
 function complete(history: History): History {
   if (!history.limited) return history
-  throw new Error(`The pool's full history is unavailable, so no proof can be built now (${history.indexerError ?? 'RPC keeps about 7 days'}). Retry shortly.`)
+  throw new HistoryIncomplete(history.indexerError ?? 'RPC keeps about 7 days')
 }
 
 /** Every note-tree leaf in index order. @throws when the history has a hole. */
 export function noteLeavesOf(history: History): Hex[] {
   const notes = [...complete(history).notes].sort((a, b) => a.index - b.index)
   return notes.map((n, i) => {
-    if (n.index !== i) throw new Error(`The pool's note history has a gap at ${i}. Retry shortly.`)
+    if (n.index !== i) throw new HistoryIncomplete(`note ${i} is missing`)
     return n.commitment
   })
 }
