@@ -562,9 +562,11 @@ yet.
   `publishedNotes` and `publishedBridgeOuts` now go through it, so
   `recovery.ts` (which reads `publishedHistory` once per chain) and
   `findPublishedNote` use the indexer. The page tells the user when only the
-  last 7 days of a chain could be read. Still on RPC: `noteLeaves`,
-  `outboxLeaves`, `liquidityAdded`, `loadLedger`, and the `isKnownRoot`
-  check (tasks 1.6 and later).
+  last 7 days of a chain could be read. `noteLeaves` and `outboxLeaves` go
+  through it too (since 2026-12-27): read from RPC alone, Stellar's leaves
+  older than 7 days were missing and no proof could be built. They refuse an
+  incomplete history. Still on RPC: `liquidityAdded`; the `isKnownRoot` check
+  is not implemented.
 - **One switch point.** The history reads of the `Pool` interface in
   `pools.ts` (`noteLeaves`, `outboxLeaves`, `publishedNotes`,
   `publishedBridgeOuts`, `liquidityAdded`) and `loadLedger` in

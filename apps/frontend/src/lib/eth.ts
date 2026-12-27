@@ -129,16 +129,6 @@ async function poolLogs(eventName: 'NewCommitment' | 'BridgeOut' | 'LiquidityAdd
   return parseEventLogs({ abi: shieldedPoolAbi, logs, eventName })
 }
 
-/** Note-tree leaves in index order. */
-export async function noteLeaves(): Promise<Hex[]> {
-  const leaves: Hex[] = []
-  for (const log of await poolLogs('NewCommitment')) {
-    const { index, commitment } = log.args as { index: bigint | number; commitment: bigint }
-    leaves[Number(index)] = hex32(commitment)
-  }
-  return leaves
-}
-
 /** Notes with their encrypted outputs (docs/spec.md B10), for recovery. */
 export async function publishedNotes(fromBlock?: bigint) {
   return (await poolLogs('NewCommitment', fromBlock)).map((log) => {
@@ -153,17 +143,6 @@ export async function publishedBridgeOuts(fromBlock?: bigint) {
     const a = log.args as { bridgeMessage: bigint; deadlineBucket: bigint; refundCommitment: bigint; encryptedRefund: Hex; encryptedBridgeMessage: Hex }
     return { message: hex32(a.bridgeMessage), deadline: BigInt(a.deadlineBucket), refundCommitment: hex32(a.refundCommitment), refund: a.encryptedRefund, data: a.encryptedBridgeMessage }
   })
-}
-
-/** Outbox leaves (pairs (C, 0), docs/spec.md B6) in index order. */
-export async function outboxLeaves(): Promise<Hex[]> {
-  const leaves: Hex[] = []
-  for (const log of await poolLogs('BridgeOut')) {
-    const { outboxIndex, bridgeMessage } = log.args as { outboxIndex: number; bridgeMessage: bigint }
-    leaves[outboxIndex] = hex32(bridgeMessage)
-    leaves[outboxIndex + 1] = hex32(0n)
-  }
-  return leaves
 }
 
 /** Total USDC the admin added as liquidity (docs/spec.md B14). */

@@ -1,9 +1,9 @@
-// Stellar pool events as the flows and recovery read them: tree leaves in
-// index order, and the encrypted payloads of each note and bridge out.
+// Stellar pool events as the pool history reads them: the commitments and
+// encrypted payloads of each note and bridge out.
 import { describe, expect, it } from 'vitest'
 
 import { hex32 } from './hex'
-import { liquidityAdded, noteLeaves, outboxLeaves, publishedBridgeOuts, publishedNotes, type PoolEvent } from './stellar'
+import { liquidityAdded, publishedBridgeOuts, publishedNotes, type PoolEvent } from './stellar'
 
 const event = (name: string, topic: bigint, data: Record<string, unknown>): PoolEvent => ({
   name,
@@ -29,14 +29,6 @@ const events = [
 ]
 
 describe('Stellar pool events', () => {
-  it('places note leaves at their tree index', () => {
-    expect(noteLeaves(events)).toEqual([hex32(0xc0n), hex32(0xc1n)])
-  })
-
-  it('places each bridge message and its zero sibling in the outbox (docs/spec.md B6)', () => {
-    expect(outboxLeaves(events)).toEqual([hex32(0xb0n), hex32(0)])
-  })
-
   it('reads the encrypted payloads published with notes and bridge outs', () => {
     expect(publishedNotes(events)).toEqual([
       { index: 1, commitment: hex32(0xc1n), data: '0x02' },

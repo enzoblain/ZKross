@@ -43,6 +43,7 @@ export type PublishedBridgeOut = { message: Hex; deadline: bigint; refundCommitm
 /** Where a pool's history came from: the indexer plus an RPC tail, or RPC alone. */
 export type History = {
   notes: PublishedNote[]
+  /** In outbox order. */
   bridgeOuts: PublishedBridgeOut[]
   source: 'indexer' | 'rpc'
   /** Why the indexer was not used (source `rpc`), for the page to show. */
@@ -82,6 +83,29 @@ export async function readHistory(fromIndexer: () => Promise<IndexedHistory>, fr
     limited: false,
   }
 }
+
+/**
+ * Refuses a history cut to RPC's window: tree leaves are positional, so one
+ * missing leaf makes every root and Merkle path built from them wrong.
+ * @throws with why the indexer was not used, for the user to retry later.
+ */
+function complete(history: History): History {
+  if (!history.limited) return history
+  throw new Error(`The pool's full history is unavailable, so no proof can be built now (${history.indexerError ?? 'RPC keeps about 7 days'}). Retry shortly.`)
+}
+
+/** Every note-tree leaf in index order. @throws when the history has a hole. */
+export function noteLeavesOf(history: History): Hex[] {
+  const notes = [...complete(history).notes].sort((a, b) => a.index - b.index)
+  return notes.map((n, i) => {
+    if (n.index !== i) throw new Error(`The pool's note history has a gap at ${i}. Retry shortly.`)
+    return n.commitment
+  })
+}
+
+/** Every outbox leaf, pairs (C, 0) (docs/spec.md B6), in index order. @throws when the history is incomplete. */
+export const outboxLeavesOf = (history: History): Hex[] =>
+  complete(history).bridgeOuts.flatMap((b) => [b.message, hex32(0)])
 
 /** One chain's pool, as the flows use it. */
 export type Pool = {
@@ -151,8 +175,8 @@ const ethereumPool: Pool = {
     return [hex32(d.x), hex32(d.y)]
   },
   admin: () => eth.readPool<string>('getAdmin'),
-  noteLeaves: eth.noteLeaves,
-  outboxLeaves: eth.outboxLeaves,
+  noteLeaves: async () => noteLeavesOf(await ethereumHistory('notes')),
+  outboxLeaves: async () => outboxLeavesOf(await ethereumHistory()),
   isKnownRemoteRoot: (root) => eth.readPool<boolean>('isKnownRemoteRoot', [BigInt(root)]),
   isClaimed: (n) => eth.readPool<boolean>('isClaimed', [BigInt(n)]),
   isSpent: (n) => eth.readPool<boolean>('isSpent', [BigInt(n)]),
@@ -218,8 +242,8 @@ const stellarPool: Pool = {
     return [hex32(d.x), hex32(d.y)]
   },
   admin: () => stellar.viewPool<string>('get_admin'),
-  noteLeaves: async () => stellar.noteLeaves(await stellar.poolEvents()),
-  outboxLeaves: async () => stellar.outboxLeaves(await stellar.poolEvents()),
+  noteLeaves: async () => noteLeavesOf(await stellarHistory('notes')),
+  outboxLeaves: async () => outboxLeavesOf(await stellarHistory()),
   isKnownRemoteRoot: (root) => stellar.viewPool<boolean>('is_known_remote_root', { root: BigInt(root) }),
   isClaimed: (n) => stellar.viewPool<boolean>('is_claimed', { claim_nullifier: BigInt(n) }),
   isSpent: (n) => stellar.viewPool<boolean>('is_spent', { n: BigInt(n) }),
