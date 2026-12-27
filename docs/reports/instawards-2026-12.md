@@ -2,18 +2,18 @@
 
 Task 5.1 of [`docs/roadmap.md`](../roadmap.md): the evidence document for the Stellar Instawards sprint (December 1 to 30, 2026). It links, for each deliverable of the statement of work, the pull requests, CI runs, commits and URLs that prove it, and lists what is still **pending** and what each pending item needs. Nothing here is estimated or invented: an item without evidence is marked pending. **Testnet only** (Stellar testnet and Sepolia, test USDC).
 
-Last updated: 2026-12-11.
+Last updated: 2026-12-27.
 
 ## Summary
 
 | # | Deliverable | Status | Evidence |
 | --- | --- | --- | --- |
-| 1 | Persistent event indexer and full-history recovery (M1) | Done, on `main`; public indexer API URL pending (moved to M3, see Deliverable 3a) | [Deliverable 1](#deliverable-1--persistent-indexer-m1) |
+| 1 | Persistent event indexer and full-history recovery (M1) | Done, on `main`; public API live since 2026-12-23; demo video of the recovery and the Admin view pending | [Deliverable 1](#deliverable-1--persistent-indexer-m1) |
 | 2 | Security hardening (M2) | Done, on `main` | [Deliverable 2](#deliverable-2--security-hardening-m2) |
-| 3a | Public testnet beta (M3) | On `main`; site live; services down with the relayer VM; two-way beta transfers (3.4) and demo video (3.5) pending | [Deliverable 3a](#deliverable-3a--public-testnet-beta-m3-optional) |
+| 3a | Public testnet beta (M3) | On `main`; site, relayer, root poster, refund attester and indexer live; two-way beta transfers (3.4) and demo video (3.5) pending | [Deliverable 3a](#deliverable-3a--public-testnet-beta-m3-optional) |
 | 3b | "Groth16 on Soroban" reference (M4) | Done, on `main`, and published as its own public repository | [Deliverable 3b](#deliverable-3b--groth16-on-soroban-reference-m4-optional) |
 
-Deliverable 3 is optional in the statement of work. This report may get a final refresh before the sprint ends (2026-12-30) if the pending items of Deliverable 3a land.
+Deliverable 3 is optional in the statement of work. What is still missing is listed in [Pending evidence](#pending-evidence); this report gets a final refresh when those items land.
 
 Every link of the form `runs/<id>` is the `ci` workflow on the pull request's last commit; jobs the change did not touch are skipped by the `changes` filter, which the final `Check every job passed or was skipped` job accepts. Repository: <https://github.com/enzoblain/ZKross>.
 
@@ -39,9 +39,17 @@ Roadmap row 1.7 (done 2026-12-10, recorded in #11 and #12):
 - A restart (`launchctl kickstart`) resumed from the stored cursor without re-ingesting (178 Stellar events and 234 Sepolia events kept).
 - The Admin view showed "Stellar: indexer, up to ledger 6176994 · Ethereum: indexer, up to block 12309175" and 123 transactions.
 - After clearing site data, the user ran "Recover from chain" with a wallet signature in their own browser and the full balance was restored.
-- Tests: `npm run test:indexer`, including Merkle paths checked against on-chain roots (91 tests on `main` today, after the 2.6 fixes, per the [hardening report](../security/report.md)).
+- Tests: `npm run test:indexer`, including Merkle paths checked against on-chain roots (94 tests on `main` since [#44](https://github.com/enzoblain/ZKross/pull/44)).
 
-Where it runs: on the user's machine for now (decision recorded in [#3](https://github.com/enzoblain/ZKross/pull/3)); the app falls back to public RPC when the indexer is unreachable. A public API URL for it belongs to M3 (see below).
+Where it runs: first on the user's machine (decision recorded in [#3](https://github.com/enzoblain/ZKross/pull/3)), and since 2026-12-23 on the beta's VM, with a public read-only API. The app falls back to public RPC when the indexer is unreachable.
+
+Public API, checked on 2026-12-27:
+
+- [`https://31.70.192.10.sslip.io/indexer/v1/status`](https://31.70.192.10.sslip.io/indexer/v1/status): both chains `verified`, lag 0, 188 Stellar events and 260 Sepolia events.
+- Events older than 7 days: [`/v1/stellar/events`](https://31.70.192.10.sslip.io/indexer/v1/stellar/events?limit=1) starts at ledger 5390843 and [`/v1/ethereum/events`](https://31.70.192.10.sslip.io/indexer/v1/ethereum/events?limit=1) at block 11994683, both from 2026-10-26, two months back.
+- [#44](https://github.com/enzoblain/ZKross/pull/44) (2026-12-23) reads Sepolia logs in 1,000-block ranges, after the public RPC gateway began refusing larger ones and stalled the first catch-up on the VM.
+
+Pending: the video the statement of work asks for (see [Pending evidence](#pending-evidence)).
 
 ## Deliverable 2 — Security hardening (M2)
 
@@ -63,9 +71,9 @@ Results (from the hardening report):
 - 75 adversarial tests (41 Soroban, 34 Solidity) and 69 circuit mutations run in the `ci` workflow on every pull request and every push to `main` that touches the pool contracts or the circuits (other changes skip those jobs, see above).
 - Heaviest Soroban call, `bridge_out`: 65.9 M CPU instructions, 16.5% of the per-transaction limit; the contract is 63,905 bytes, 48.8% of the size limit.
 - 11 findings (F-1 to F-11) fixed, plus review findings; 25 accepted risks (AR-1 to AR-25) documented in [threat model section 6](../security/threat-model.md#6-accepted-risks). No contract changed, so nothing was redeployed and `deployments.json` is unchanged.
-- Not covered: no external audit; the fixes to the services were checked offline only. None of the accepted risks is acceptable on mainnet.
+- Not covered: no external audit; the fixes to the services were checked offline only before the merge. None of the accepted risks is acceptable on mainnet.
 
-Pending operator step before the next run of the services (from #18): rerun `bash scripts/testnet/create-accounts.sh`, fund the new Sepolia attester address, and set `ZKROSS_INDEXER_URL` on the host running the root poster and the attester.
+The services with these fixes have run on testnet since 2026-12-23: the root poster reports successful rounds and the refund attester settled the overdue messages (see [Deliverable 3a](#deliverable-3a--public-testnet-beta-m3-optional)).
 
 ## Deliverable 3a — Public testnet beta (M3, optional)
 
@@ -73,31 +81,24 @@ Feature branch `feature/public-beta` reached `main` in one squash, [#30](https:/
 
 | Task | What | Pull request | Merge commit | CI run | State |
 | --- | --- | --- | --- | --- | --- |
-| 3.1 | Site on Cloudflare Pages and services on the VM deployed from `main`, configurable indexer URL | [#21](https://github.com/enzoblain/ZKross/pull/21) | `4ef9cc1` (in `feature/public-beta`) | [48651304711](https://github.com/enzoblain/ZKross/actions/runs/48651304711) | Done; site live, service deploy blocked by the VM (see below) |
-| 3.2 | Health routes per service and a scheduled uptime check | [#25](https://github.com/enzoblain/ZKross/pull/25) | `23540ac` (in `feature/public-beta`) | [48658513320](https://github.com/enzoblain/ZKross/actions/runs/48658513320) | Code done; no live uptime run yet (see below) |
+| 3.1 | Site on Cloudflare Pages and services on the VM deployed from `main`, configurable indexer URL | [#21](https://github.com/enzoblain/ZKross/pull/21) | `4ef9cc1` (in `feature/public-beta`) | [48651304711](https://github.com/enzoblain/ZKross/actions/runs/48651304711) | Done; site and services live (see below) |
+| 3.2 | Health routes per service and a scheduled uptime check | [#25](https://github.com/enzoblain/ZKross/pull/25) | `23540ac` (in `feature/public-beta`) | [48658513320](https://github.com/enzoblain/ZKross/actions/runs/48658513320) | Done; running on `main` (see below) |
 | 3.3 | User guide with screenshots | [#28](https://github.com/enzoblain/ZKross/pull/28) | `cecfe2b` (in `feature/public-beta`) | [48848654119](https://github.com/enzoblain/ZKross/actions/runs/48848654119) | Done |
 | — | Review fixes: relayer health stays ok and failed settlements are counted (commit `10742e6` on the feature → `main` branch) | [#30](https://github.com/enzoblain/ZKross/pull/30) | — | — | Done |
 | M3 | Feature `feature/public-beta` → `main`, one squash | [#30](https://github.com/enzoblain/ZKross/pull/30) | [`565551d`](https://github.com/enzoblain/ZKross/commit/565551d) | [48868192057](https://github.com/enzoblain/ZKross/actions/runs/48868192057) (PR), [48869671822](https://github.com/enzoblain/ZKross/actions/runs/48869671822) (push to `main`) | Merged |
-| 3.4 | Two-way transfers on the beta, hashes recorded | — | — | — | Pending (deferred) |
+| 3.4 | Two-way transfers on the beta, hashes recorded | — | — | — | Pending |
 | 3.5 | Demo video | — | — | — | Pending |
 
-M3 was merged into `main` without 3.4 and 3.5 at the owner's request (2026-12-11), because the AWS VM hosting the relayer is down.
+M3 was merged into `main` without 3.4 and 3.5 at the owner's request (2026-12-11), because the VM hosting the relayer was down. The services moved to a new VM on 2026-12-23.
 
-Live evidence:
+Live evidence, checked on 2026-12-27:
 
-- Site: <https://zkross.pages.dev> answered HTTP 200 on 2026-12-11; `Deploy site` succeeded on the push of #30 ([48869671756](https://github.com/enzoblain/ZKross/actions/runs/48869671756)) and of #31 ([48878640814](https://github.com/enzoblain/ZKross/actions/runs/48878640814)).
-- Uptime: the `Uptime` workflow (`.github/workflows/uptime.yml`, every 15 minutes, also `workflow_dispatch`) had not run on `main` yet when this report was updated (2026-12-11 22:34 UTC, two hours after #30 merged), so no `uptime` issue exists yet for the down relayer.
-- Services: `Deploy service` on the push of #30 **failed**: SSH to the VM timed out on port 22 ([48869671729](https://github.com/enzoblain/ZKross/actions/runs/48869671729)). The relayer URL (`https://54.246.42.67.sslip.io`) did not answer on 2026-12-11.
-
-### Pending (Deliverable 3a)
-
-| Item | What is needed | From |
-| --- | --- | --- |
-| Services live (3.1) | Restart or replace the AWS VM; if replaced, update the `VM_HOST` and `VITE_RELAYER_URL` repository variables and the deploy secrets (`VM_SSH_KEY`, `VM_KNOWN_HOSTS`); then rerun `Deploy service` | the user |
-| Public indexer URL (3.1) | Either a tunnel from the user's Mac (needs the user's go-ahead) or `ZKROSS_SETUP_INDEXER=1` on the VM, then set `VITE_INDEXER_URL` | the user |
-| Live uptime evidence (3.2) | A run of the `Uptime` workflow on `main` (scheduled, or started by hand with `workflow_dispatch`); with the relayer down it should open the `uptime` issue (its alert, no configuration needed: it defaults to `VITE_RELAYER_URL` + `/health`). Link that run here | the operator |
-| Two-way transfers (3.4) | Stellar → Sepolia and back on the beta once the VM is up; transaction hashes to be listed here | the user (wallets, funds) |
-| Demo video (3.5) | Recorded by the user; link to add to the README and here | the user |
+- Site: <https://zkross.pages.dev> answers HTTP 200; last `Deploy site` on `main` succeeded ([51398462965](https://github.com/enzoblain/ZKross/actions/runs/51398462965)).
+- Services: `Deploy service` on `main` succeeded on the new VM on 2026-12-23 ([51398462952](https://github.com/enzoblain/ZKross/actions/runs/51398462952)).
+- Relayer and root poster: <https://31.70.192.10.sslip.io/health/loops> answers `"ok": true`, with the root poster's last successful round less than a minute old.
+- Indexer: <https://31.70.192.10.sslip.io/indexer/health> answers `"ok": true`.
+- Refund attester: not exposed publicly; its work is visible on-chain. On 2026-12-23 and 2026-12-24 it settled the messages left from October, 10 on Stellar (all finalized) and 18 on Sepolia (14 finalized, 4 refunded), for example the refund [`0x019c5090…`](https://sepolia.etherscan.io/tx/0x019c50906296b98e3356b6b60e01228b1c4651ca9e22d88e8bea43dd38641267). No message is left unsettled. These are settlements of earlier transfers, not the new transfers of 3.4.
+- Uptime: the scheduled `Uptime` workflow detected the outage and opened issue [#41](https://github.com/enzoblain/ZKross/issues/41) on 2026-12-12, then closed it on 2026-12-23 when every health route answered again ([51434647799](https://github.com/enzoblain/ZKross/actions/runs/51434647799)). All 18 runs from that one to [52137148926](https://github.com/enzoblain/ZKross/actions/runs/52137148926) (2026-12-27) passed.
 
 ## Deliverable 3b — "Groth16 on Soroban" reference (M4, optional)
 
@@ -114,6 +115,16 @@ Standalone example in [`examples/groth16-soroban/`](../../examples/groth16-sorob
 On-chain evidence (Stellar testnet): the fixture verification key is deployed as contract [`CCIGYOTNDOOHKMK2F4OUEIDEAQQMAWLDM54URWBITPB677HFEMBOM3G2`](https://stellar.expert/explorer/testnet/contract/CCIGYOTNDOOHKMK2F4OUEIDEAQQMAWLDM54URWBITPB677HFEMBOM3G2). A testnet simulation of `verify` costs about 28.0 M CPU instructions (7.0% of the 400 M limit); the WASM is about 8 KB. The example has its own `groth16-example` job in `ci`.
 
 Public repository: <https://github.com/enzoblain/Groth16-Soroban>, with its own CI. Nothing is pending for Deliverable 3b.
+
+## Pending evidence
+
+Required by section 6.1 of the statement of work and not available yet. Nothing blocks these items any more: the beta they need is live.
+
+| Deliverable | Item | What is needed | From |
+| --- | --- | --- | --- |
+| 1 | Recovery and Admin view video | A recording of a user clearing browser data and recovering their full private balance, and of the Admin view showing transfers older than 7 days; link to add here | the user |
+| 3a | Two-way transfers (3.4) | One private transfer Stellar → Sepolia and one back, made on the beta; Stellar testnet and Sepolia transaction hashes to list here | the user (wallets, funds) |
+| 3a | Demo video (3.5) | A recording of the beta; link to add to the README and here | the user |
 
 ## Reproduce the checks
 
