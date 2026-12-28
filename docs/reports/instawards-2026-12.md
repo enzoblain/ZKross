@@ -1,19 +1,19 @@
 # Stellar Instawards completion report, December 2026
 
-Task 5.1 of [`docs/roadmap.md`](../roadmap.md): the evidence document for the Stellar Instawards sprint (December 1 to 30, 2026). It links, for each deliverable of the statement of work, the pull requests, CI runs, commits and URLs that prove it, and lists what is still **pending** and what each pending item needs. Nothing here is estimated or invented: an item without evidence is marked pending. **Testnet only** (Stellar testnet and Sepolia, test USDC).
+Task 5.1 of [`docs/roadmap.md`](../roadmap.md): the evidence document for the Stellar Instawards sprint (December 1 to 30, 2026). It links, for each deliverable of the statement of work, the pull requests, CI runs, commits and URLs that prove it, and would list anything still [pending](#pending-evidence). Nothing here is estimated or invented. **Testnet only** (Stellar testnet and Sepolia, test USDC).
 
-Last updated: 2026-12-27.
+Last updated: 2026-12-28.
 
 ## Summary
 
 | # | Deliverable | Status | Evidence |
 | --- | --- | --- | --- |
-| 1 | Persistent event indexer and full-history recovery (M1) | Done, on `main`; public API live since 2026-12-23; demo video of the recovery and the Admin view pending | [Deliverable 1](#deliverable-1--persistent-indexer-m1) |
+| 1 | Persistent event indexer and full-history recovery (M1) | Done, on `main`; public API live since 2026-12-23; [video](https://youtu.be/OZCJx-slV8o) of the recovery and the Admin view | [Deliverable 1](#deliverable-1--persistent-indexer-m1) |
 | 2 | Security hardening (M2) | Done, on `main` | [Deliverable 2](#deliverable-2--security-hardening-m2) |
-| 3a | Public testnet beta (M3) | On `main`; site, relayer, root poster, refund attester and indexer live; two-way beta transfers (3.4) done on 2026-12-27; demo video (3.5) pending | [Deliverable 3a](#deliverable-3a--public-testnet-beta-m3-optional) |
+| 3a | Public testnet beta (M3) | On `main`; site, relayer, root poster, refund attester and indexer live; two-way beta transfers (3.4) done on 2026-12-27; [demo video](https://youtu.be/alY8Oyj1eKM) (3.5) | [Deliverable 3a](#deliverable-3a--public-testnet-beta-m3-optional) |
 | 3b | "Groth16 on Soroban" reference (M4) | Done, on `main`, and published as its own public repository | [Deliverable 3b](#deliverable-3b--groth16-on-soroban-reference-m4-optional) |
 
-Deliverable 3 is optional in the statement of work. What is still missing is listed in [Pending evidence](#pending-evidence); this report gets a final refresh when those items land.
+Deliverable 3 is optional in the statement of work. No evidence is missing.
 
 Every link of the form `runs/<id>` is the `ci` workflow on the pull request's last commit; jobs the change did not touch are skipped by the `changes` filter, which the final `Check every job passed or was skipped` job accepts. Repository: <https://github.com/enzoblain/ZKross>.
 
@@ -49,7 +49,7 @@ Public API, checked on 2026-12-27:
 - Events older than 7 days: [`/v1/stellar/events`](https://31.70.192.10.sslip.io/indexer/v1/stellar/events?limit=1) starts at ledger 5390843 and [`/v1/ethereum/events`](https://31.70.192.10.sslip.io/indexer/v1/ethereum/events?limit=1) at block 11994683, both from 2026-10-26, two months back.
 - [#44](https://github.com/enzoblain/ZKross/pull/44) (2026-12-23) reads Sepolia logs in 1,000-block ranges, after the public RPC gateway began refusing larger ones and stalled the first catch-up on the VM.
 
-Pending: the video the statement of work asks for (see [Pending evidence](#pending-evidence)).
+Video, recorded on the live beta on 2026-12-28: <https://youtu.be/OZCJx-slV8o> (2 min 35 s). A user's private balance (1 USDC on Sepolia, 5 USDC on Stellar) reads zero after all site data is cleared, then "Recover from chain" restores it in full with one wallet signature. The Admin view then shows transfers of 2026-10-26, two months old, and links each bridge out to its claim. Short waits are cut.
 
 ## Deliverable 2 — Security hardening (M2)
 
@@ -87,7 +87,7 @@ Feature branch `feature/public-beta` reached `main` in one squash, [#30](https:/
 | — | Review fixes: relayer health stays ok and failed settlements are counted (commit `10742e6` on the feature → `main` branch) | [#30](https://github.com/enzoblain/ZKross/pull/30) | — | — | Done |
 | M3 | Feature `feature/public-beta` → `main`, one squash | [#30](https://github.com/enzoblain/ZKross/pull/30) | [`565551d`](https://github.com/enzoblain/ZKross/commit/565551d) | [48868192057](https://github.com/enzoblain/ZKross/actions/runs/48868192057) (PR), [48869671822](https://github.com/enzoblain/ZKross/actions/runs/48869671822) (push to `main`) | Merged |
 | 3.4 | Two-way transfers on the beta, hashes recorded | — | — | — | Done on 2026-12-27 ([hashes](#two-way-transfers-34)) |
-| 3.5 | Demo video | — | — | — | Pending |
+| 3.5 | Demo video | — | — | — | Done on 2026-12-28 ([video](#demo-video-35)) |
 
 M3 was merged into `main` without 3.4 and 3.5 at the owner's request (2026-12-11), because the VM hosting the relayer was down. The services moved to a new VM on 2026-12-23.
 
@@ -114,6 +114,10 @@ Made on the live beta on 2026-12-27 with the owner's Freighter and MetaMask wall
 
 The first transfer met two faults, both fixed the same day. The site read the Stellar tree leaves from RPC alone, which keeps about 7 days, so no bridge out could be proved ([#46](https://github.com/enzoblain/ZKross/pull/46)). Then the server's Sepolia RPC refused the root poster's transactions (`rate limit exceeded`); the bridge service now uses another RPC ([`docs/operations.md`](../operations.md)).
 
+### Demo video (3.5)
+
+<https://youtu.be/alY8Oyj1eKM> (1 min 56 s), recorded on the live beta on 2026-12-28: 2 USDC go from a private balance on Stellar to an address on Sepolia. Waits are sped up or cut. The transactions shown are the bridge out [`a6d0ae48…`](https://stellar.expert/explorer/testnet/tx/a6d0ae48f41a50351eb5fc3dd7f2c7943b73ca45632eec130bb198b921f7fe21) (Stellar), the claim [`0xb7cbca77…`](https://sepolia.etherscan.io/tx/0xb7cbca770f5b64bfb27e59891cc41a02b33f8bf08e0c04a4dce4a2451b6114b2) and the withdrawal [`0x3e645d8e…`](https://sepolia.etherscan.io/tx/0x3e645d8e3dfdec71d5a53cb3ffafd047c3ebc19598cc15bd8dce0c6fff7145fb) (Sepolia).
+
 ## Deliverable 3b — "Groth16 on Soroban" reference (M4, optional)
 
 Standalone example in [`examples/groth16-soroban/`](../../examples/groth16-soroban/): Circom circuit, browser Groth16 proof, Soroban verifier using `g1_msm`, Freighter signing and Stellar CLI deploy, with a tutorial on byte orders, public-input encoding and resource costs.
@@ -132,12 +136,7 @@ Public repository: <https://github.com/enzoblain/Groth16-Soroban>, with its own 
 
 ## Pending evidence
 
-Required by section 6.1 of the statement of work and not available yet. Nothing blocks these items any more: the beta they need is live.
-
-| Deliverable | Item | What is needed | From |
-| --- | --- | --- | --- |
-| 1 | Recovery and Admin view video | A recording of a user clearing browser data and recovering their full private balance, and of the Admin view showing transfers older than 7 days; link to add here | the user |
-| 3a | Demo video (3.5) | A recording of the beta; link to add to the README and here | the user |
+None: every item required by section 6.1 of the statement of work is linked above.
 
 ## Reproduce the checks
 

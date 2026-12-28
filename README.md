@@ -23,6 +23,8 @@ inspired by [ProofBridge](https://docs.pfbridge.xyz).
 
 - **Public testnet beta:** <https://zkross.pages.dev>, deployed from `main`
   ([`docs/deployment.md`](docs/deployment.md))
+- **Videos:** [bridge demo](https://youtu.be/alY8Oyj1eKM) and
+  [balance recovery and Admin view](https://youtu.be/OZCJx-slV8o)
 - **User guide:** [`docs/user-guide.md`](docs/user-guide.md)
 - **Groth16 on Soroban reference:**
   [enzoblain/Groth16-Soroban](https://github.com/enzoblain/Groth16-Soroban)
